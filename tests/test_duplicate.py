@@ -45,3 +45,39 @@ async def test_duplicate_event_returns_ok_with_duplicate_prefix():
 
             assert msg == ["EOSE", "sub1"]
             assert len(events_received) == 1
+
+
+@pytest.mark.asyncio
+async def test_duplicate_event_not_broadcast_to_subscribers():
+    """
+    A duplicate event should not be pushed to subscribers. They already
+    received it the first time.
+    """
+    sk = PrivateKey()
+    event = make_event(sk)
+
+    server = RelayServer(host="localhost", port=0)
+    async with server.run():
+        async with websockets.connect(server.uri) as subscriber, \
+                   websockets.connect(server.uri) as publisher:
+            # Subscriber opens a subscription
+            await subscriber.send(json.dumps(["REQ", "sub1", {}]))
+            eose = json.loads(await asyncio.wait_for(subscriber.recv(), timeout=2))
+            assert eose == ["EOSE", "sub1"]
+
+            # First publish — subscriber should receive it
+            await publisher.send(json.dumps(["EVENT", event]))
+            ok1 = json.loads(await asyncio.wait_for(publisher.recv(), timeout=2))
+            assert ok1[2] is True
+
+            msg = json.loads(await asyncio.wait_for(subscriber.recv(), timeout=2))
+            assert msg[0] == "EVENT"
+            assert msg[2]["id"] == event["id"]
+
+            # Second publish (duplicate) — subscriber should NOT receive it
+            await publisher.send(json.dumps(["EVENT", event]))
+            ok2 = json.loads(await asyncio.wait_for(publisher.recv(), timeout=2))
+            assert ok2[3].startswith("duplicate:")
+
+            with pytest.raises(asyncio.TimeoutError):
+                await asyncio.wait_for(subscriber.recv(), timeout=0.5)
