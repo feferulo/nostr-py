@@ -1,6 +1,9 @@
+import json
 from contextlib import asynccontextmanager
 
 import websockets
+
+from relay.event import validate_event
 
 
 class RelayServer:
@@ -26,10 +29,15 @@ class RelayServer:
         return self._server.sockets[0].getsockname()[1]
 
     async def _handle_connection(self, websocket: websockets.ServerConnection) -> None:
-        # No message handling yet. Just keep the connection open until
-        # the client disconnects.
-        async for _message in websocket:
-            pass
+        async for raw in websocket:
+            message = json.loads(raw)
+            if message[0] == "EVENT":
+                event = message[1]
+                reason = validate_event(event)
+                if reason is None:
+                    await websocket.send(json.dumps(["OK", event["id"], True, ""]))
+                else:
+                    await websocket.send(json.dumps(["OK", event["id"], False, reason]))
 
     @asynccontextmanager
     async def run(self):

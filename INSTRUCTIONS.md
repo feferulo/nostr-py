@@ -78,6 +78,7 @@ nostr-relay/
 ├── pyproject.toml        ← project metadata, dependencies, build config
 ├── uv.lock                ← locked dependency versions (commit this)
 ├── pytest.ini
+├── commits/              ← one doc per commit explaining what/why/decisions
 ├── relay/                ← relay implementation (single package for now)
 ├── client/               ← basic client (added when work on it begins)
 └── tests/                ← all tests, mirroring the package layout
@@ -96,3 +97,22 @@ uv run pytest tests/ -v
 `pytest-asyncio` is configured in `auto` mode (see `pytest.ini`), so async
 test functions don't need an explicit `@pytest.mark.asyncio` decorator —
 though existing tests may still carry it; either form works.
+
+## 8. Commit documentation
+
+When a set of changes forms a well-rounded iteration (new behavior, tests,
+and any supporting refactors), commit them to `main` and include a
+documentation file in the `commits/` directory as part of the same commit.
+
+- The filename is a kebab-case slug derived from the commit message,
+  prefixed with a sequential number: e.g. `002-event-publishing-and-validation.md`.
+- The file contains:
+  - **Previous commit**: the full hash of the parent commit, so the chain
+    of work is traceable.
+  - **What changed**: the new behavior or capability.
+  - **Why**: which NIP requirements or project goals motivated it.
+  - **Decisions made**: any non-obvious implementation choices and their
+    reasoning.
+  - **Next step**: where the next iteration naturally leads.
+- The commit doc is part of the commit itself (not added after the fact),
+  so it cannot reference its own hash.
