@@ -14,3 +14,17 @@ async def test_client_connects_to_relay():
     async with server.run():
         async with NostrClient(server.uri) as client:
             assert client.connected
+
+
+@pytest.mark.asyncio
+async def test_client_publishes_event():
+    """
+    The client builds a signed event and publishes it to the relay,
+    receiving ["OK", <id>, true, ""] back.
+    """
+    server = RelayServer(host="localhost", port=0)
+    async with server.run():
+        async with NostrClient(server.uri) as client:
+            ok = await client.publish("hello from client")
+            assert ok[2] is True
+            assert ok[3] == ""

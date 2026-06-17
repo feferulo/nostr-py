@@ -79,6 +79,7 @@ nostr-relay/
 ├── uv.lock                ← locked dependency versions (commit this)
 ├── pytest.ini
 ├── commits/              ← one doc per commit explaining what/why/decisions
+├── nostr/                ← shared Nostr protocol primitives (event building, crypto)
 ├── relay/                ← relay implementation
 ├── client/               ← client implementation
 └── tests/
