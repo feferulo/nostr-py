@@ -1,0 +1,98 @@
+# Development Instructions
+
+These rules govern how this codebase is developed. They apply regardless of
+which tool or session is doing the work — Claude in chat, Claude Code, or a
+human contributor. If you are an AI assistant working on this repo, read this
+file in full before writing or modifying any code.
+
+## 1. Test-driven development is mandatory
+
+No production code is written without a failing test that demands it.
+
+- Write the test first. Run it and confirm it fails, and confirm it fails
+  for the right reason (e.g. `ModuleNotFoundError`, not a typo in the test
+  itself).
+- Write the minimum implementation needed to make it pass. Run the test
+  again and confirm it's green.
+- Do not add behavior, parameters, error handling, or abstractions that no
+  test currently requires, even if they seem obviously needed later. If it
+  turns out to be needed, a future test will demand it.
+- Refactor only with a green suite, and re-run the suite immediately after.
+
+## 2. Small, organic iterations
+
+The architecture is not decided up front. It emerges from working through
+NIP-01 (and later NIPs) one small piece of behavior at a time.
+
+- Each iteration should be small enough to fully explain in a few sentences:
+  one new behavior, one new test, one minimal implementation.
+- Don't scaffold speculative structure ("we'll probably need a storage
+  layer, so let's stub one out") before a test forces the question.
+- When a new test reveals that the current design doesn't fit, that's the
+  signal to refactor — not a failure of planning.
+- At the end of each iteration, briefly state what changed and what
+  decisions were made, so the rationale isn't lost (see Rule 4).
+
+## 3. NIP-01 (and the relevant NIP for the iteration) is the source of truth
+
+- The project file `NIP-01` is the spec for the base protocol. Other NIPs
+  live at https://github.com/nostr-protocol/nips and should be fetched and
+  read before implementing anything they define.
+- When a test encodes a rule from a NIP, reference the specific NIP
+  requirement in the test's docstring or a comment, so it's traceable later.
+- If the spec is ambiguous or silent on something, say so explicitly rather
+  than quietly picking an interpretation.
+
+## 4. Architectural decisions are flagged explicitly
+
+Whenever an implementation choice isn't dictated by the test itself
+(e.g. "use an async context manager for server lifecycle", "use port 0 for
+tests", "store events in-memory vs. on disk"), call it out explicitly as a
+decision, with the reasoning, rather than folding it silently into the code.
+This keeps the architecture's evolution legible and reviewable.
+
+## 5. Dependency management: uv
+
+This project uses [`uv`](https://docs.astral.sh/uv/) for dependency and
+virtual environment management. Do not use bare `pip install` against the
+system or a manually created venv — it will drift from `pyproject.toml` and
+`uv.lock`.
+
+- Add a runtime dependency: `uv add <package>`
+- Add a dev-only dependency (test tooling, linters, etc.): `uv add --dev <package>`
+- Install/sync the environment from the lockfile: `uv sync`
+- Run anything inside the project's environment: `uv run <command>`
+
+`relay` is declared as an installable package (via a `hatchling` build
+backend in `pyproject.toml`) specifically so that `uv run pytest` can import
+it as `relay.xxx` without path hacks. When `client/` is added, it will need
+the same treatment (see Rule 4 — this is an architectural decision, flagged
+here for that reason).
+
+## 6. Project structure
+
+```
+nostr-relay/
+├── INSTRUCTIONS.md      ← this file
+├── CLAUDE.md             ← pointer to this file, for Claude Code
+├── pyproject.toml        ← project metadata, dependencies, build config
+├── uv.lock                ← locked dependency versions (commit this)
+├── pytest.ini
+├── relay/                ← relay implementation (single package for now)
+├── client/               ← basic client (added when work on it begins)
+└── tests/                ← all tests, mirroring the package layout
+```
+
+This is a single package by design (see Rule 2) and may be split into
+separate `relay`/`client` distributable packages later if a test or a
+real packaging need demands it — not preemptively.
+
+## 7. Running tests
+
+```
+uv run pytest tests/ -v
+```
+
+`pytest-asyncio` is configured in `auto` mode (see `pytest.ini`), so async
+test functions don't need an explicit `@pytest.mark.asyncio` decorator —
+though existing tests may still carry it; either form works.
