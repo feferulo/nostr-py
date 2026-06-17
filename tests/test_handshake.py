@@ -15,8 +15,7 @@ async def test_client_can_open_websocket_connection():
     """
     server = RelayServer(host="localhost", port=0)
     async with server.run():
-        uri = f"ws://localhost:{server.port}"
-        async with websockets.connect(uri) as ws:
+        async with websockets.connect(server.uri) as ws:
             # If we get here, the handshake succeeded. Confirm the
             # connection is actually open (not immediately closed by
             # the server) by checking the underlying state.

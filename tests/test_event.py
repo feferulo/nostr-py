@@ -54,8 +54,7 @@ async def test_relay_responds_ok_to_event():
 
     server = RelayServer(host="localhost", port=0)
     async with server.run():
-        uri = f"ws://localhost:{server.port}"
-        async with websockets.connect(uri) as ws:
+        async with websockets.connect(server.uri) as ws:
             await ws.send(json.dumps(["EVENT", event]))
             raw = await asyncio.wait_for(ws.recv(), timeout=2)
             response = json.loads(raw)
@@ -75,8 +74,7 @@ async def test_relay_rejects_event_with_invalid_id():
 
     server = RelayServer(host="localhost", port=0)
     async with server.run():
-        uri = f"ws://localhost:{server.port}"
-        async with websockets.connect(uri) as ws:
+        async with websockets.connect(server.uri) as ws:
             await ws.send(json.dumps(["EVENT", event]))
             raw = await asyncio.wait_for(ws.recv(), timeout=2)
             response = json.loads(raw)
@@ -99,8 +97,7 @@ async def test_relay_rejects_event_with_invalid_sig():
 
     server = RelayServer(host="localhost", port=0)
     async with server.run():
-        uri = f"ws://localhost:{server.port}"
-        async with websockets.connect(uri) as ws:
+        async with websockets.connect(server.uri) as ws:
             await ws.send(json.dumps(["EVENT", event]))
             raw = await asyncio.wait_for(ws.recv(), timeout=2)
             response = json.loads(raw)

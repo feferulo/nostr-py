@@ -23,8 +23,7 @@ async def test_req_returns_stored_event_and_eose():
 
     server = RelayServer(host="localhost", port=0)
     async with server.run():
-        uri = f"ws://localhost:{server.port}"
-        async with websockets.connect(uri) as ws:
+        async with websockets.connect(server.uri) as ws:
             # Publish an event
             await ws.send(json.dumps(["EVENT", event]))
             ok = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
@@ -55,8 +54,7 @@ async def test_req_filters_by_kind():
 
     server = RelayServer(host="localhost", port=0)
     async with server.run():
-        uri = f"ws://localhost:{server.port}"
-        async with websockets.connect(uri) as ws:
+        async with websockets.connect(server.uri) as ws:
             # Publish both events
             await ws.send(json.dumps(["EVENT", event_kind1]))
             ok1 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
@@ -89,8 +87,7 @@ async def test_req_filters_by_ids():
 
     server = RelayServer(host="localhost", port=0)
     async with server.run():
-        uri = f"ws://localhost:{server.port}"
-        async with websockets.connect(uri) as ws:
+        async with websockets.connect(server.uri) as ws:
             await ws.send(json.dumps(["EVENT", event_a]))
             ok1 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
             assert ok1[2] is True
@@ -124,8 +121,7 @@ async def test_req_filters_by_authors():
 
     server = RelayServer(host="localhost", port=0)
     async with server.run():
-        uri = f"ws://localhost:{server.port}"
-        async with websockets.connect(uri) as ws:
+        async with websockets.connect(server.uri) as ws:
             await ws.send(json.dumps(["EVENT", event_alice]))
             ok1 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
             assert ok1[2] is True
@@ -158,8 +154,7 @@ async def test_req_filters_by_since():
 
     server = RelayServer(host="localhost", port=0)
     async with server.run():
-        uri = f"ws://localhost:{server.port}"
-        async with websockets.connect(uri) as ws:
+        async with websockets.connect(server.uri) as ws:
             await ws.send(json.dumps(["EVENT", old_event]))
             ok1 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
             assert ok1[2] is True
@@ -191,8 +186,7 @@ async def test_req_filters_by_until():
 
     server = RelayServer(host="localhost", port=0)
     async with server.run():
-        uri = f"ws://localhost:{server.port}"
-        async with websockets.connect(uri) as ws:
+        async with websockets.connect(server.uri) as ws:
             await ws.send(json.dumps(["EVENT", old_event]))
             ok1 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
             assert ok1[2] is True
@@ -225,8 +219,7 @@ async def test_req_filters_by_limit():
 
     server = RelayServer(host="localhost", port=0)
     async with server.run():
-        uri = f"ws://localhost:{server.port}"
-        async with websockets.connect(uri) as ws:
+        async with websockets.connect(server.uri) as ws:
             for ev in [event1, event2, event3]:
                 await ws.send(json.dumps(["EVENT", ev]))
                 ok = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
@@ -266,8 +259,7 @@ async def test_req_limit_tiebreak_by_id():
 
     server = RelayServer(host="localhost", port=0)
     async with server.run():
-        uri = f"ws://localhost:{server.port}"
-        async with websockets.connect(uri) as ws:
+        async with websockets.connect(server.uri) as ws:
             for ev in chosen:
                 await ws.send(json.dumps(["EVENT", ev]))
                 ok = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))

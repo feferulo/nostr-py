@@ -10,10 +10,13 @@ class RelayServer:
     """
     A Nostr relay server, per NIP-01.
 
-    Accepts WebSocket connections and handles client messages:
+    Accepts WebSocket connections and handles all three client message types:
     - EVENT: validates (id + Schnorr signature) and stores accepted events.
+      New events are pushed to matching open subscriptions in real time.
     - REQ: returns stored events matching the provided filters, followed
-      by EOSE. Supports ids, authors, kinds, since, until, and limit.
+      by EOSE, then keeps the subscription open for real-time updates.
+      Supports ids, authors, kinds, since, until, and limit.
+    - CLOSE: terminates a subscription so it stops receiving events.
 
     Events are stored in memory for the lifetime of the server instance.
     """
@@ -23,6 +26,7 @@ class RelayServer:
         self._requested_port = port
         self._server: websockets.Server | None = None
         self._events: list[dict] = []
+        self._subscriptions: dict[websockets.ServerConnection, dict[str, list[dict]]] = {}
 
     @property
     def port(self) -> int:
@@ -31,34 +35,53 @@ class RelayServer:
             raise RuntimeError("Server has not been started yet")
         return self._server.sockets[0].getsockname()[1]
 
+    @property
+    def uri(self) -> str:
+        return f"ws://{self.host}:{self.port}"
+
+    async def _notify_subscribers(self, event: dict) -> None:
+        for ws, subs in self._subscriptions.items():
+            for sub_id, filters in subs.items():
+                if any(matches_filter(event, f) for f in filters):
+                    await ws.send(json.dumps(["EVENT", sub_id, event]))
+
     async def _handle_connection(self, websocket: websockets.ServerConnection) -> None:
-        async for raw in websocket:
-            message = json.loads(raw)
-            if message[0] == "EVENT":
-                event = message[1]
-                reason = validate_event(event)
-                if reason is None:
-                    self._events.append(event)
-                    await websocket.send(json.dumps(["OK", event["id"], True, ""]))
-                else:
-                    await websocket.send(json.dumps(["OK", event["id"], False, reason]))
-            elif message[0] == "REQ":
-                sub_id = message[1]
-                filters = message[2:]
-                matched_ids = set()
-                matched = []
-                for f in filters:
-                    hits = [e for e in self._events if matches_filter(e, f)]
-                    hits.sort(key=lambda e: (-e["created_at"], e["id"]))
-                    if "limit" in f:
-                        hits = hits[:f["limit"]]
-                    for e in hits:
-                        if e["id"] not in matched_ids:
-                            matched_ids.add(e["id"])
-                            matched.append(e)
-                for event in matched:
-                    await websocket.send(json.dumps(["EVENT", sub_id, event]))
-                await websocket.send(json.dumps(["EOSE", sub_id]))
+        self._subscriptions[websocket] = {}
+        try:
+            async for raw in websocket:
+                message = json.loads(raw)
+                if message[0] == "EVENT":
+                    event = message[1]
+                    reason = validate_event(event)
+                    if reason is None:
+                        self._events.append(event)
+                        await websocket.send(json.dumps(["OK", event["id"], True, ""]))
+                        await self._notify_subscribers(event)
+                    else:
+                        await websocket.send(json.dumps(["OK", event["id"], False, reason]))
+                elif message[0] == "REQ":
+                    sub_id = message[1]
+                    filters = message[2:]
+                    self._subscriptions[websocket][sub_id] = filters
+                    matched_ids = set()
+                    matched = []
+                    for f in filters:
+                        hits = [e for e in self._events if matches_filter(e, f)]
+                        hits.sort(key=lambda e: (-e["created_at"], e["id"]))
+                        if "limit" in f:
+                            hits = hits[:f["limit"]]
+                        for e in hits:
+                            if e["id"] not in matched_ids:
+                                matched_ids.add(e["id"])
+                                matched.append(e)
+                    for event in matched:
+                        await websocket.send(json.dumps(["EVENT", sub_id, event]))
+                    await websocket.send(json.dumps(["EOSE", sub_id]))
+                elif message[0] == "CLOSE":
+                    sub_id = message[1]
+                    self._subscriptions[websocket].pop(sub_id, None)
+        finally:
+            del self._subscriptions[websocket]
 
     @asynccontextmanager
     async def run(self):
