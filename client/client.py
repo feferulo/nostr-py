@@ -1,5 +1,6 @@
 """A minimal Nostr client."""
 
+import asyncio
 import json
 
 import websockets
@@ -9,12 +10,13 @@ from nostr.event import make_event
 
 
 class NostrClient:
-    """Connects to a Nostr relay and publishes events."""
+    """Connects to a Nostr relay, publishes events, and subscribes."""
 
     def __init__(self, uri: str, private_key: PrivateKey | None = None):
         self._uri = uri
         self._private_key = private_key or PrivateKey()
         self._ws: websockets.ClientConnection | None = None
+        self._event_queue: asyncio.Queue[dict] = asyncio.Queue()
 
     @property
     def connected(self) -> bool:
@@ -26,6 +28,26 @@ class NostrClient:
         await self._ws.send(json.dumps(["EVENT", event]))
         raw = await self._ws.recv()
         return json.loads(raw)
+
+    async def subscribe(self, sub_id: str, *filters: dict) -> None:
+        """Send a REQ and consume messages until EOSE."""
+        await self._ws.send(json.dumps(["REQ", sub_id, *filters]))
+        while True:
+            raw = await self._ws.recv()
+            message = json.loads(raw)
+            if message[0] == "EOSE":
+                break
+            if message[0] == "EVENT":
+                self._event_queue.put_nowait(message[2])
+
+    async def next_event(self) -> dict:
+        """Wait for the next event from any subscription."""
+        if self._event_queue.empty():
+            raw = await self._ws.recv()
+            message = json.loads(raw)
+            if message[0] == "EVENT":
+                return message[2]
+        return await self._event_queue.get()
 
     async def __aenter__(self):
         self._ws = await websockets.connect(self._uri)
