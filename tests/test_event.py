@@ -11,12 +11,13 @@ from relay.server import RelayServer
 
 
 def make_event(private_key: PrivateKey, content: str = "hello", kind: int = 1,
-               created_at: int | None = None) -> dict:
+               created_at: int | None = None, tags: list | None = None) -> dict:
     """Build a valid NIP-01 event signed with the given key."""
     pubkey = private_key.public_key.format(compressed=True)[1:].hex()
     if created_at is None:
         created_at = int(time.time())
-    tags = []
+    if tags is None:
+        tags = []
 
     # NIP-01: id = sha256 of [0, pubkey, created_at, kind, tags, content]
     serialized = json.dumps(

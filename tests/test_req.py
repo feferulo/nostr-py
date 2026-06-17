@@ -276,3 +276,36 @@ async def test_req_limit_tiebreak_by_id():
             assert msg == ["EOSE", "sub1"]
             assert len(received_ids) == 2
             assert received_ids == [by_id[0]["id"], by_id[1]["id"]]
+
+
+@pytest.mark.asyncio
+async def test_req_filters_by_tag():
+    """
+    NIP-01: '#<single-letter>' filter matches events that have a tag
+    with that letter where "the event and filter condition values must
+    have at least one item in common."
+    """
+    sk = PrivateKey()
+    target_pubkey = "aa" * 32
+    other_pubkey = "bb" * 32
+    event_tagged = make_event(sk, content="tagged", tags=[["p", target_pubkey]])
+    event_other = make_event(sk, content="other", tags=[["p", other_pubkey]])
+    event_no_tags = make_event(sk, content="no tags")
+
+    server = RelayServer(host="localhost", port=0)
+    async with server.run():
+        async with websockets.connect(server.uri) as ws:
+            for ev in [event_tagged, event_other, event_no_tags]:
+                await ws.send(json.dumps(["EVENT", ev]))
+                ok = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+                assert ok[2] is True
+
+            # Filter for events tagged with target_pubkey under "p"
+            await ws.send(json.dumps(["REQ", "sub1", {"#p": [target_pubkey]}]))
+
+            msg1 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+            assert msg1[0] == "EVENT"
+            assert msg1[2]["id"] == event_tagged["id"]
+
+            msg2 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+            assert msg2 == ["EOSE", "sub1"]

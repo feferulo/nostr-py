@@ -54,6 +54,15 @@ def matches_filter(event: dict, f: dict) -> bool:
         return False
     if "until" in f and event["created_at"] > f["until"]:
         return False
+    for key, values in f.items():
+        if key.startswith("#") and len(key) == 2 and key[1].isalpha():
+            tag_letter = key[1]
+            event_tag_values = {
+                tag[1] for tag in event["tags"]
+                if len(tag) >= 2 and tag[0] == tag_letter
+            }
+            if not event_tag_values.intersection(values):
+                return False
     return True
 
 
