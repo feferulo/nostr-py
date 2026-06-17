@@ -142,17 +142,7 @@ To run integration tests, start the relay on a fixed port and use `nak`:
 
 ```bash
 # Start the relay (in a separate terminal or backgrounded)
-uv run python -c "
-import asyncio
-from relay.server import RelayServer
-
-async def main():
-    server = RelayServer(host='localhost', port=9700)
-    async with server.run():
-        await asyncio.Future()
-
-asyncio.run(main())
-"
+uv run python -m relay
 
 # Publish an event
 nak event -k 1 -c "hello" ws://localhost:9700

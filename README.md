@@ -29,35 +29,11 @@ uv run pytest tests/ -v
 
 ## Starting the relay
 
-```python
-import asyncio
-from relay.server import RelayServer
-
-async def main():
-    server = RelayServer(host="localhost", port=9700)
-    async with server.run():
-        print(f"Relay running at {server.uri}")
-        await asyncio.Future()
-
-asyncio.run(main())
-```
-
-Or as a one-liner:
-
 ```bash
-uv run python -c "
-import asyncio
-from relay.server import RelayServer
-
-async def main():
-    server = RelayServer(host='localhost', port=9700)
-    async with server.run():
-        print(f'Relay running at {server.uri}')
-        await asyncio.Future()
-
-asyncio.run(main())
-"
+uv run python -m relay
 ```
+
+This starts the relay on `ws://localhost:9700`.
 
 ## Using the client
 
