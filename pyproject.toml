@@ -1,5 +1,5 @@
 [project]
-name = "nostr-relay"
+name = "nostr-py"
 version = "0.1.0"
 description = "A NIP-01 Nostr relay and client, built test-first."
 requires-python = ">=3.12"

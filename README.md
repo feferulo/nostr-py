@@ -1,4 +1,4 @@
-# nostr-relay
+# nostr-py
 
 A NIP-01 Nostr relay and client implementation, built test-first in Python.
 

@@ -72,7 +72,7 @@ here for that reason).
 ## 6. Project structure
 
 ```
-nostr-relay/
+nostr-py/
 ├── INSTRUCTIONS.md      ← this file
 ├── CLAUDE.md             ← pointer to this file, for Claude Code
 ├── pyproject.toml        ← project metadata, dependencies, build config
