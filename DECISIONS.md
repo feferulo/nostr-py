@@ -2,7 +2,7 @@
 
 A living summary of the non-obvious design choices in this project. Each
 decision includes the reasoning so it can be revisited when circumstances
-change. For the full history, see the individual commit docs in `commits/`.
+change. For the full history, see the individual iteration docs in `iterations/`.
 
 ## Project structure
 
@@ -117,6 +117,6 @@ change. For the full history, see the individual commit docs in `commits/`.
 - **Manual integration testing with `nak`.** Automated `nak` tests would
   add complexity without a test demanding it. Port 9700 by convention.
 
-- **Commit documentation in `commits/`.** Each well-rounded iteration
+- **Iteration documentation in `iterations/`.** Each well-rounded iteration
   gets a doc file (named after the commit message) that ships as part of
   the commit. It references the previous commit hash for traceability.

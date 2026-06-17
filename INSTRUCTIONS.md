@@ -78,7 +78,7 @@ nostr-py/
 ├── pyproject.toml        ← project metadata, dependencies, build config
 ├── uv.lock                ← locked dependency versions (commit this)
 ├── pytest.ini
-├── commits/              ← one doc per commit explaining what/why/decisions
+├── iterations/           ← one doc per iteration explaining what/why/decisions
 ├── nostr/                ← shared Nostr protocol primitives (event building, crypto)
 ├── relay/                ← relay implementation
 ├── client/               ← client implementation
@@ -116,7 +116,7 @@ requirements (Rule 3) should stay accurate as well.
 
 When a set of changes forms a well-rounded iteration (new behavior, tests,
 and any supporting refactors), commit them to `main` and include a
-documentation file in the `commits/` directory as part of the same commit.
+documentation file in the `iterations/` directory as part of the same commit.
 
 - The filename is a kebab-case slug derived from the commit message,
   prefixed with a sequential number: e.g. `002-event-publishing-and-validation.md`.
@@ -165,6 +165,6 @@ without digging through individual commit docs.
   architectural decision. Not every commit needs an update — only those
   with substantive entries under "Decisions made" in their commit doc.
 - Keep entries concise: the decision itself and the reasoning. Full
-  history lives in the `commits/` docs.
+  history lives in the `iterations/` docs.
 - When a decision is reversed or superseded, update or remove the old
   entry rather than appending a contradiction.
