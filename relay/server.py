@@ -26,6 +26,7 @@ class RelayServer:
         self._requested_port = port
         self._server: websockets.Server | None = None
         self._events: list[dict] = []
+        self._event_ids: set[str] = set()
         self._subscriptions: dict[websockets.ServerConnection, dict[str, list[dict]]] = {}
 
     @property
@@ -54,9 +55,14 @@ class RelayServer:
                     event = message[1]
                     reason = validate_event(event)
                     if reason is None:
-                        self._events.append(event)
-                        await websocket.send(json.dumps(["OK", event["id"], True, ""]))
-                        await self._notify_subscribers(event)
+                        if event["id"] in self._event_ids:
+                            await websocket.send(json.dumps(
+                                ["OK", event["id"], True, "duplicate: already have this event"]))
+                        else:
+                            self._event_ids.add(event["id"])
+                            self._events.append(event)
+                            await websocket.send(json.dumps(["OK", event["id"], True, ""]))
+                            await self._notify_subscribers(event)
                     else:
                         await websocket.send(json.dumps(["OK", event["id"], False, reason]))
                 elif message[0] == "REQ":
