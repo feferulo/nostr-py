@@ -49,3 +49,23 @@ async def test_client_subscribes_and_receives_event():
 
             event = await asyncio.wait_for(subscriber.next_event(), timeout=2)
             assert event["content"] == "hello subscriber"
+
+
+@pytest.mark.asyncio
+async def test_client_unsubscribes():
+    """
+    After calling close, the client should no longer receive events
+    matching the old subscription.
+    """
+    server = RelayServer(host="localhost", port=0)
+    async with server.run():
+        async with NostrClient(server.uri) as subscriber, \
+                   NostrClient(server.uri) as publisher:
+            await subscriber.subscribe("sub1", {"kinds": [1]})
+            await subscriber.close("sub1")
+
+            ok = await publisher.publish("after close")
+            assert ok[2] is True
+
+            with pytest.raises(asyncio.TimeoutError):
+                await asyncio.wait_for(subscriber.next_event(), timeout=0.5)

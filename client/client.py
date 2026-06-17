@@ -40,6 +40,10 @@ class NostrClient:
             if message[0] == "EVENT":
                 self._event_queue.put_nowait(message[2])
 
+    async def close(self, sub_id: str) -> None:
+        """Send a CLOSE message to terminate a subscription."""
+        await self._ws.send(json.dumps(["CLOSE", sub_id]))
+
     async def next_event(self) -> dict:
         """Wait for the next event from any subscription."""
         if self._event_queue.empty():
