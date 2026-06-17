@@ -1,0 +1,122 @@
+# Architectural Decisions
+
+A living summary of the non-obvious design choices in this project. Each
+decision includes the reasoning so it can be revisited when circumstances
+change. For the full history, see the individual commit docs in `commits/`.
+
+## Project structure
+
+- **Three packages: `nostr/`, `relay/`, `client/`.** Shared Nostr protocol
+  primitives (event building, id computation, Schnorr crypto) live in
+  `nostr/`. The relay and client are independent consumers. They are not
+  nested under `nostr/` to keep them separable if packaging demands it
+  later.
+
+- **No `src/` layout.** The editable install via `uv` already prevents
+  import ambiguity. Adding `src/` would require restructuring with no
+  functional benefit.
+
+- **Tests organized by package.** `tests/relay/` and `tests/client/`
+  mirror the source packages. Relay tests use raw WebSocket messages, not
+  client code, to keep them independent.
+
+- **Single README at the root.** The three packages are one project, not
+  independent libraries.
+
+## Cryptography
+
+- **`coincurve` as a runtime dependency.** Both the relay (signature
+  verification) and client (event signing) need secp256k1 Schnorr support.
+
+- **C FFI for Schnorr verification.** `coincurve.PublicKey.verify()` only
+  supports ECDSA. We use `secp256k1_schnorrsig_verify` from
+  `coincurve._libsecp256k1` directly. This is an internal API — if
+  `coincurve` exposes Schnorr natively in a future version, we should
+  switch.
+
+## Storage
+
+- **In-memory list + set.** Events are stored in a `list[dict]` for ordered
+  retrieval and a `set[str]` of event ids for O(1) duplicate detection.
+  No indexing, no persistence. This will change when a test or real usage
+  demands durability or query performance.
+
+## Event handling
+
+- **Duplicate events return `["OK", id, true, "duplicate: ..."]`.** The
+  relay accepted the event (it already has it) — not an error. Duplicates
+  are not re-stored and not re-broadcast to subscribers.
+
+- **`_notify_subscribers` iterates all connections.** O(connections ×
+  subscriptions) per event. Fine for the current scale; if stress tests
+  reveal this as a bottleneck, we'll index by filter criteria.
+
+## Subscriptions
+
+- **Tracked per connection as `{websocket: {sub_id: filters}}`.** Simple
+  dict-of-dicts. Cleaned up via `try/finally` when the connection closes.
+
+- **REQ with an existing sub_id replaces the subscription.** Dict
+  assignment naturally overwrites. NIP-01 describes sub_id as identifying
+  "a subscription per connection."
+
+- **CLOSE silently ignores unknown sub_ids.** `dict.pop` with a default.
+  NIP-01 doesn't specify error behavior for this case.
+
+## Filter matching
+
+- **`limit` is applied per filter, not globally.** Each filter in a REQ
+  independently selects its top-N events. Results are deduplicated across
+  filters before sending. NIP-01 is ambiguous on this — we chose the
+  common relay interpretation.
+
+- **Sort key for limit: `(-created_at, id)`.** Descending time, ascending
+  lexical id for tiebreaks. Matches the spec: "the event with the lowest
+  id (first in lexical order) should be first."
+
+- **Tag filters match only `tag[1]`.** NIP-01 tags are arrays where the
+  first element is the name and subsequent elements are values. We match
+  against the primary value. If a future NIP requires matching additional
+  positions, a test will drive it.
+
+- **`since` is `>=`, `until` is `<=`.** Per NIP-01: "since <= created_at
+  <= until holds."
+
+## Error handling
+
+- **NOTICE for malformed input.** Invalid JSON and unknown message types
+  get a `["NOTICE", "error: ..."]` response. The connection survives —
+  no disconnection for bad messages.
+
+- **NOTICE uses `error:` prefix.** NIP-01 doesn't define NOTICE prefixes,
+  but this is consistent with the machine-readable prefix convention in OK
+  messages.
+
+## Client
+
+- **Random key if none provided.** `PrivateKey()` generates a random key.
+  Keeps the simple case simple while allowing key injection.
+
+- **`asyncio.Queue` for event buffering.** The `subscribe` method may
+  receive stored events before EOSE. A queue decouples receiving from
+  consuming. `next_event` checks the queue first, then reads from the
+  WebSocket.
+
+- **No client-side subscription bookkeeping on close.** `close()` sends
+  the CLOSE message but doesn't track which subscriptions are active
+  locally. No test demands it.
+
+## Infrastructure
+
+- **`uv` for all dependency management.** No bare `pip install`. Runtime
+  and dev dependencies tracked in `pyproject.toml` with `uv.lock` committed.
+
+- **Relay entry point: `uv run python -m relay`.** Hardcoded to
+  `localhost:9700`. No CLI argument parsing — no test demands it.
+
+- **Manual integration testing with `nak`.** Automated `nak` tests would
+  add complexity without a test demanding it. Port 9700 by convention.
+
+- **Commit documentation in `commits/`.** Each well-rounded iteration
+  gets a doc file (named after the commit message) that ships as part of
+  the commit. It references the previous commit hash for traceability.

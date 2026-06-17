@@ -154,3 +154,17 @@ nak req -k 1 --limit 5 ws://localhost:9700
 This verifies things the unit tests cannot: real Schnorr signatures from a
 different implementation, correct wire format, and end-to-end behavior as
 seen by an actual Nostr tool.
+
+## 11. Architectural decisions document
+
+`DECISIONS.md` is a living summary of the project's non-obvious design
+choices. It exists so a reader can understand the current architecture
+without digging through individual commit docs.
+
+- Update `DECISIONS.md` when a commit introduces, changes, or reverses an
+  architectural decision. Not every commit needs an update — only those
+  with substantive entries under "Decisions made" in their commit doc.
+- Keep entries concise: the decision itself and the reasoning. Full
+  history lives in the `commits/` docs.
+- When a decision is reversed or superseded, update or remove the old
+  entry rather than appending a contradiction.
