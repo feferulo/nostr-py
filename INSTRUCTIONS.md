@@ -128,3 +128,37 @@ documentation file in the `commits/` directory as part of the same commit.
   - **Next step**: where the next iteration naturally leads.
 - The commit doc is part of the commit itself (not added after the fact),
   so it cannot reference its own hash.
+
+## 10. Integration testing with nak
+
+[`nak`](https://github.com/fiatjaf/nak) (the nostr army knife) is a CLI
+tool used by the Nostr developer community. It can be used for manual
+integration testing against the relay — verifying wire-format compatibility
+with a real third-party Nostr client.
+
+To run integration tests, start the relay on a fixed port and use `nak`:
+
+```bash
+# Start the relay (in a separate terminal or backgrounded)
+uv run python -c "
+import asyncio
+from relay.server import RelayServer
+
+async def main():
+    server = RelayServer(host='localhost', port=9700)
+    async with server.run():
+        await asyncio.Future()
+
+asyncio.run(main())
+"
+
+# Publish an event
+nak event -k 1 -c "hello" ws://localhost:9700
+
+# Query events
+nak req -k 1 --limit 5 ws://localhost:9700
+```
+
+This verifies things the unit tests cannot: real Schnorr signatures from a
+different implementation, correct wire format, and end-to-end behavior as
+seen by an actual Nostr tool.
