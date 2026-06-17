@@ -15,8 +15,11 @@ class RelayServer:
       New events are pushed to matching open subscriptions in real time.
     - REQ: returns stored events matching the provided filters, followed
       by EOSE, then keeps the subscription open for real-time updates.
-      Supports ids, authors, kinds, since, until, and limit.
+      Supports ids, authors, kinds, since, until, limit, and #tag filters.
     - CLOSE: terminates a subscription so it stops receiving events.
+
+    Malformed messages (invalid JSON, unknown types) receive a NOTICE
+    response without killing the connection.
 
     Events are stored in memory for the lifetime of the server instance.
     """
@@ -50,7 +53,12 @@ class RelayServer:
         self._subscriptions[websocket] = {}
         try:
             async for raw in websocket:
-                message = json.loads(raw)
+                try:
+                    message = json.loads(raw)
+                except json.JSONDecodeError:
+                    await websocket.send(json.dumps(
+                        ["NOTICE", "error: invalid JSON"]))
+                    continue
                 if message[0] == "EVENT":
                     event = message[1]
                     reason = validate_event(event)
@@ -86,6 +94,9 @@ class RelayServer:
                 elif message[0] == "CLOSE":
                     sub_id = message[1]
                     self._subscriptions[websocket].pop(sub_id, None)
+                else:
+                    await websocket.send(json.dumps(
+                        ["NOTICE", f"error: unknown message type '{message[0]}'"]))
         finally:
             del self._subscriptions[websocket]
 
