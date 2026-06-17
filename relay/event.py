@@ -38,6 +38,19 @@ def verify_signature(pubkey_hex: str, sig_hex: str, id_hex: str) -> bool:
         return False
 
 
+def matches_filter(event: dict, f: dict) -> bool:
+    """Check if an event matches a single NIP-01 filter.
+
+    All specified conditions must match (AND logic). An empty filter
+    matches everything.
+    """
+    if "ids" in f and event["id"] not in f["ids"]:
+        return False
+    if "kinds" in f and event["kind"] not in f["kinds"]:
+        return False
+    return True
+
+
 def validate_event(event: dict) -> str | None:
     """Validate an event's id and signature per NIP-01.
 

@@ -3,23 +3,26 @@ from contextlib import asynccontextmanager
 
 import websockets
 
-from relay.event import validate_event
+from relay.event import matches_filter, validate_event
 
 
 class RelayServer:
     """
-    A Nostr relay, per NIP-01: "Relays expose a websocket endpoint to
-    which clients can connect."
+    A Nostr relay server, per NIP-01.
 
-    This is intentionally minimal right now — it only accepts
-    connections. Message handling (EVENT/REQ/CLOSE) will be added in
-    later iterations as we write tests for them.
+    Accepts WebSocket connections and handles client messages:
+    - EVENT: validates (id + Schnorr signature) and stores accepted events.
+    - REQ: returns stored events matching the provided filters, followed
+      by EOSE. Supports filtering by ids and kinds.
+
+    Events are stored in memory for the lifetime of the server instance.
     """
 
     def __init__(self, host: str = "localhost", port: int = 0):
         self.host = host
         self._requested_port = port
         self._server: websockets.Server | None = None
+        self._events: list[dict] = []
 
     @property
     def port(self) -> int:
@@ -35,9 +38,17 @@ class RelayServer:
                 event = message[1]
                 reason = validate_event(event)
                 if reason is None:
+                    self._events.append(event)
                     await websocket.send(json.dumps(["OK", event["id"], True, ""]))
                 else:
                     await websocket.send(json.dumps(["OK", event["id"], False, reason]))
+            elif message[0] == "REQ":
+                sub_id = message[1]
+                filters = message[2:]
+                for event in self._events:
+                    if any(matches_filter(event, f) for f in filters):
+                        await websocket.send(json.dumps(["EVENT", sub_id, event]))
+                await websocket.send(json.dumps(["EOSE", sub_id]))
 
     @asynccontextmanager
     async def run(self):

@@ -98,7 +98,19 @@ uv run pytest tests/ -v
 test functions don't need an explicit `@pytest.mark.asyncio` decorator —
 though existing tests may still carry it; either form works.
 
-## 8. Commit documentation
+## 8. Keep docstrings current
+
+When modifying a class or function in a way that significantly changes its
+behavior or responsibilities, update its docstring to reflect the new state.
+A docstring that describes what the code *used to do* is worse than no
+docstring at all — it actively misleads readers.
+
+This applies to class-level docstrings (which summarize capabilities),
+function-level docstrings (which describe contract and return values), and
+module-level docstrings if present. Test docstrings referencing NIP
+requirements (Rule 3) should stay accurate as well.
+
+## 9. Commit documentation
 
 When a set of changes forms a well-rounded iteration (new behavior, tests,
 and any supporting refactors), commit them to `main` and include a
