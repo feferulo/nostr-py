@@ -6,7 +6,7 @@ import websockets
 from coincurve import PrivateKey
 
 from relay.server import RelayServer
-from tests.test_event import make_event
+from tests.relay.test_event import make_event
 
 
 @pytest.mark.asyncio

@@ -79,14 +79,15 @@ nostr-relay/
 ├── uv.lock                ← locked dependency versions (commit this)
 ├── pytest.ini
 ├── commits/              ← one doc per commit explaining what/why/decisions
-├── relay/                ← relay implementation (single package for now)
-├── client/               ← basic client (added when work on it begins)
-└── tests/                ← all tests, mirroring the package layout
+├── relay/                ← relay implementation
+├── client/               ← client implementation
+└── tests/
+    ├── relay/            ← relay tests
+    └── client/           ← client tests
 ```
 
-This is a single package by design (see Rule 2) and may be split into
-separate `relay`/`client` distributable packages later if a test or a
-real packaging need demands it — not preemptively.
+Both `relay` and `client` are declared as installable packages in
+`pyproject.toml`. Tests mirror the package layout under `tests/`.
 
 ## 7. Running tests
 
