@@ -13,7 +13,7 @@ class RelayServer:
     Accepts WebSocket connections and handles client messages:
     - EVENT: validates (id + Schnorr signature) and stores accepted events.
     - REQ: returns stored events matching the provided filters, followed
-      by EOSE. Supports filtering by ids and kinds.
+      by EOSE. Supports ids, authors, kinds, since, until, and limit.
 
     Events are stored in memory for the lifetime of the server instance.
     """
@@ -45,9 +45,19 @@ class RelayServer:
             elif message[0] == "REQ":
                 sub_id = message[1]
                 filters = message[2:]
-                for event in self._events:
-                    if any(matches_filter(event, f) for f in filters):
-                        await websocket.send(json.dumps(["EVENT", sub_id, event]))
+                matched_ids = set()
+                matched = []
+                for f in filters:
+                    hits = [e for e in self._events if matches_filter(e, f)]
+                    hits.sort(key=lambda e: (-e["created_at"], e["id"]))
+                    if "limit" in f:
+                        hits = hits[:f["limit"]]
+                    for e in hits:
+                        if e["id"] not in matched_ids:
+                            matched_ids.add(e["id"])
+                            matched.append(e)
+                for event in matched:
+                    await websocket.send(json.dumps(["EVENT", sub_id, event]))
                 await websocket.send(json.dumps(["EOSE", sub_id]))
 
     @asynccontextmanager

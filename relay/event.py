@@ -46,7 +46,13 @@ def matches_filter(event: dict, f: dict) -> bool:
     """
     if "ids" in f and event["id"] not in f["ids"]:
         return False
+    if "authors" in f and event["pubkey"] not in f["authors"]:
+        return False
     if "kinds" in f and event["kind"] not in f["kinds"]:
+        return False
+    if "since" in f and event["created_at"] < f["since"]:
+        return False
+    if "until" in f and event["created_at"] > f["until"]:
         return False
     return True
 

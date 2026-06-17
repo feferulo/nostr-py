@@ -109,3 +109,178 @@ async def test_req_filters_by_ids():
 
             msg2 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
             assert msg2 == ["EOSE", "sub1"]
+
+
+@pytest.mark.asyncio
+async def test_req_filters_by_authors():
+    """
+    NIP-01: A filter with "authors" returns only events whose pubkey is
+    in the list.
+    """
+    sk_alice = PrivateKey()
+    sk_bob = PrivateKey()
+    event_alice = make_event(sk_alice, content="from alice")
+    event_bob = make_event(sk_bob, content="from bob")
+
+    server = RelayServer(host="localhost", port=0)
+    async with server.run():
+        uri = f"ws://localhost:{server.port}"
+        async with websockets.connect(uri) as ws:
+            await ws.send(json.dumps(["EVENT", event_alice]))
+            ok1 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+            assert ok1[2] is True
+
+            await ws.send(json.dumps(["EVENT", event_bob]))
+            ok2 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+            assert ok2[2] is True
+
+            # Request only bob's events
+            await ws.send(json.dumps(["REQ", "sub1", {"authors": [event_bob["pubkey"]]}]))
+
+            msg1 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+            assert msg1[0] == "EVENT"
+            assert msg1[1] == "sub1"
+            assert msg1[2]["id"] == event_bob["id"]
+
+            msg2 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+            assert msg2 == ["EOSE", "sub1"]
+
+
+@pytest.mark.asyncio
+async def test_req_filters_by_since():
+    """
+    NIP-01: A filter with "since" returns only events with created_at
+    greater than or equal to the since value.
+    """
+    sk = PrivateKey()
+    old_event = make_event(sk, content="old", created_at=1000)
+    new_event = make_event(sk, content="new", created_at=2000)
+
+    server = RelayServer(host="localhost", port=0)
+    async with server.run():
+        uri = f"ws://localhost:{server.port}"
+        async with websockets.connect(uri) as ws:
+            await ws.send(json.dumps(["EVENT", old_event]))
+            ok1 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+            assert ok1[2] is True
+
+            await ws.send(json.dumps(["EVENT", new_event]))
+            ok2 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+            assert ok2[2] is True
+
+            # Request only events from timestamp 1500 onwards
+            await ws.send(json.dumps(["REQ", "sub1", {"since": 1500}]))
+
+            msg1 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+            assert msg1[0] == "EVENT"
+            assert msg1[2]["id"] == new_event["id"]
+
+            msg2 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+            assert msg2 == ["EOSE", "sub1"]
+
+
+@pytest.mark.asyncio
+async def test_req_filters_by_until():
+    """
+    NIP-01: A filter with "until" returns only events with created_at
+    less than or equal to the until value.
+    """
+    sk = PrivateKey()
+    old_event = make_event(sk, content="old", created_at=1000)
+    new_event = make_event(sk, content="new", created_at=2000)
+
+    server = RelayServer(host="localhost", port=0)
+    async with server.run():
+        uri = f"ws://localhost:{server.port}"
+        async with websockets.connect(uri) as ws:
+            await ws.send(json.dumps(["EVENT", old_event]))
+            ok1 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+            assert ok1[2] is True
+
+            await ws.send(json.dumps(["EVENT", new_event]))
+            ok2 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+            assert ok2[2] is True
+
+            # Request only events up to timestamp 1500
+            await ws.send(json.dumps(["REQ", "sub1", {"until": 1500}]))
+
+            msg1 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+            assert msg1[0] == "EVENT"
+            assert msg1[2]["id"] == old_event["id"]
+
+            msg2 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+            assert msg2 == ["EOSE", "sub1"]
+
+
+@pytest.mark.asyncio
+async def test_req_filters_by_limit():
+    """
+    NIP-01: A filter with "limit" returns at most that many events,
+    from the latest ones.
+    """
+    sk = PrivateKey()
+    event1 = make_event(sk, content="first", created_at=1000)
+    event2 = make_event(sk, content="second", created_at=2000)
+    event3 = make_event(sk, content="third", created_at=3000)
+
+    server = RelayServer(host="localhost", port=0)
+    async with server.run():
+        uri = f"ws://localhost:{server.port}"
+        async with websockets.connect(uri) as ws:
+            for ev in [event1, event2, event3]:
+                await ws.send(json.dumps(["EVENT", ev]))
+                ok = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+                assert ok[2] is True
+
+            # Request with limit 2 — should get the 2 most recent
+            await ws.send(json.dumps(["REQ", "sub1", {"limit": 2}]))
+
+            received_ids = []
+            msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+            while msg[0] == "EVENT":
+                received_ids.append(msg[2]["id"])
+                msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+
+            assert msg == ["EOSE", "sub1"]
+            assert len(received_ids) == 2
+            assert event3["id"] in received_ids
+            assert event2["id"] in received_ids
+
+
+@pytest.mark.asyncio
+async def test_req_limit_tiebreak_by_id():
+    """
+    NIP-01: "in the case of ties the event with the lowest id (first in
+    lexical order) should be first."
+
+    We publish three events with the same created_at in descending id
+    order, then request limit=2. The relay must return the two with the
+    lowest ids, in lexical order — not insertion order.
+    """
+    sk = PrivateKey()
+    events = [make_event(sk, content=f"msg{i}", created_at=1000) for i in range(20)]
+    by_id = sorted(events, key=lambda e: e["id"])
+    # Pick 3 events and publish them in REVERSE id order so insertion
+    # order disagrees with the expected lexical tiebreak order.
+    chosen = [by_id[2], by_id[1], by_id[0]]
+
+    server = RelayServer(host="localhost", port=0)
+    async with server.run():
+        uri = f"ws://localhost:{server.port}"
+        async with websockets.connect(uri) as ws:
+            for ev in chosen:
+                await ws.send(json.dumps(["EVENT", ev]))
+                ok = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+                assert ok[2] is True
+
+            await ws.send(json.dumps(["REQ", "sub1", {"limit": 2}]))
+
+            received_ids = []
+            msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+            while msg[0] == "EVENT":
+                received_ids.append(msg[2]["id"])
+                msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+
+            assert msg == ["EOSE", "sub1"]
+            assert len(received_ids) == 2
+            assert received_ids == [by_id[0]["id"], by_id[1]["id"]]
