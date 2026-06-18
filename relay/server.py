@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 
 import websockets
 
-from relay.event import matches_filter, validate_event
+from relay.event import ValidationError, matches_filter, validate_event, validate_filter
 
 
 class RelayServer:
@@ -61,21 +61,33 @@ class RelayServer:
                     continue
                 if message[0] == "EVENT":
                     event = message[1]
-                    reason = validate_event(event)
-                    if reason is None:
-                        if event["id"] in self._event_ids:
-                            await websocket.send(json.dumps(
-                                ["OK", event["id"], True, "duplicate: already have this event"]))
-                        else:
-                            self._event_ids.add(event["id"])
-                            self._events.append(event)
-                            await websocket.send(json.dumps(["OK", event["id"], True, ""]))
-                            await self._notify_subscribers(event)
+                    try:
+                        validate_event(event)
+                    except ValidationError as e:
+                        await websocket.send(json.dumps(
+                            ["OK", event["id"], False, str(e)]))
+                        continue
+                    if event["id"] in self._event_ids:
+                        await websocket.send(json.dumps(
+                            ["OK", event["id"], True, "duplicate: already have this event"]))
                     else:
-                        await websocket.send(json.dumps(["OK", event["id"], False, reason]))
+                        self._event_ids.add(event["id"])
+                        self._events.append(event)
+                        await websocket.send(json.dumps(["OK", event["id"], True, ""]))
+                        await self._notify_subscribers(event)
                 elif message[0] == "REQ":
                     sub_id = message[1]
-                    filters = message[2:]
+                    try:
+                        if not sub_id or len(sub_id) > 64:
+                            raise ValidationError(
+                                "invalid: subscription id must be 1-64 characters")
+                        filters = message[2:]
+                        for f in filters:
+                            validate_filter(f)
+                    except ValidationError as e:
+                        await websocket.send(json.dumps(
+                            ["CLOSED", sub_id, str(e)]))
+                        continue
                     self._subscriptions[websocket][sub_id] = filters
                     matched_ids = set()
                     matched = []

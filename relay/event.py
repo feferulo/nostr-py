@@ -1,6 +1,29 @@
 """Relay-specific event logic: validation and filter matching."""
 
+import re
+
 from nostr.event import compute_event_id, verify_signature
+
+_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+
+_HEX_VALIDATED_KEYS = frozenset({"ids", "authors", "#e", "#p"})
+
+
+class ValidationError(Exception):
+    """Raised when an event or filter fails NIP-01 validation."""
+
+
+def validate_filter(f: dict) -> None:
+    """Validate a NIP-01 filter's hex-valued fields.
+
+    Raises ValidationError if any field is invalid.
+    """
+    for key in _HEX_VALIDATED_KEYS:
+        if key in f:
+            for value in f[key]:
+                if not _HEX64_RE.match(value):
+                    raise ValidationError(
+                        f"invalid: '{key}' values must be 64-char lowercase hex")
 
 
 def matches_filter(event: dict, f: dict) -> bool:
@@ -31,16 +54,14 @@ def matches_filter(event: dict, f: dict) -> bool:
     return True
 
 
-def validate_event(event: dict) -> str | None:
+def validate_event(event: dict) -> None:
     """Validate an event's id and signature per NIP-01.
 
-    Returns None if valid, or an "invalid: ..." reason string if not.
+    Raises ValidationError if the id or signature is invalid.
     """
     expected_id = compute_event_id(event)
     if event["id"] != expected_id:
-        return "invalid: event id does not match"
+        raise ValidationError("invalid: event id does not match")
 
     if not verify_signature(event["pubkey"], event["sig"], event["id"]):
-        return "invalid: signature verification failed"
-
-    return None
+        raise ValidationError("invalid: signature verification failed")
