@@ -9,6 +9,72 @@ from nostr.event import make_event
 
 
 @pytest.mark.asyncio
+async def test_req_multiple_filters_or_logic(relay_server):
+    """
+    NIP-01: "A REQ message may contain multiple filters. In this case,
+    events that match any of the filters are to be returned, i.e.,
+    multiple filters are to be interpreted as || conditions."
+    """
+    sk = PrivateKey()
+    event_k1 = make_event(sk, content="kind 1", kind=1)
+    event_k2 = make_event(sk, content="kind 2", kind=2)
+    event_k3 = make_event(sk, content="kind 3", kind=3)
+
+    async with relay_server.run():
+        async with websockets.connect(relay_server.uri) as ws:
+            for ev in [event_k1, event_k2, event_k3]:
+                await ws.send(json.dumps(["EVENT", ev]))
+                ok = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+                assert ok[2] is True
+
+            # Two filters: kind 1 OR kind 3
+            await ws.send(json.dumps(["REQ", "sub1", {"kinds": [1]}, {"kinds": [3]}]))
+
+            ids = []
+            msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+            while msg[0] == "EVENT":
+                ids.append(msg[2]["id"])
+                msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+
+            assert msg == ["EOSE", "sub1"]
+            assert set(ids) == {event_k1["id"], event_k3["id"]}
+
+
+@pytest.mark.asyncio
+async def test_req_filter_multiple_conditions_and_logic(relay_server):
+    """
+    NIP-01: "All conditions of a filter that are specified must match
+    for an event for it to pass the filter, i.e., multiple conditions
+    are interpreted as && conditions."
+    """
+    sk_alice = PrivateKey()
+    sk_bob = PrivateKey()
+    alice_k1 = make_event(sk_alice, content="alice kind 1", kind=1)
+    alice_k2 = make_event(sk_alice, content="alice kind 2", kind=2)
+    bob_k1 = make_event(sk_bob, content="bob kind 1", kind=1)
+
+    async with relay_server.run():
+        async with websockets.connect(relay_server.uri) as ws:
+            for ev in [alice_k1, alice_k2, bob_k1]:
+                await ws.send(json.dumps(["EVENT", ev]))
+                ok = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+                assert ok[2] is True
+
+            # Filter: kind 1 AND alice's pubkey
+            await ws.send(json.dumps(["REQ", "sub1", {
+                "kinds": [1],
+                "authors": [alice_k1["pubkey"]],
+            }]))
+
+            msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+            assert msg[0] == "EVENT"
+            assert msg[2]["id"] == alice_k1["id"]
+
+            eose = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+            assert eose == ["EOSE", "sub1"]
+
+
+@pytest.mark.asyncio
 async def test_req_returns_stored_event_and_eose(relay_server):
     """
     NIP-01: When a client sends ["REQ", <sub_id>, <filter>], the relay
