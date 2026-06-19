@@ -75,11 +75,20 @@ def matches_filter(event: dict, f: dict) -> bool:
     return True
 
 
-def validate_event(event: dict) -> None:
-    """Validate an event's id and signature per NIP-01.
+_REQUIRED_FIELDS = {"id", "pubkey", "created_at", "kind", "tags", "content", "sig"}
 
-    Raises ValidationError if the id or signature is invalid.
+
+def validate_event(event: dict) -> None:
+    """Validate an event's structure, id, and signature per NIP-01.
+
+    Raises ValidationError if any required field is missing or if the
+    id or signature is invalid.
     """
+    missing = _REQUIRED_FIELDS - event.keys()
+    if missing:
+        raise ValidationError(
+            f"invalid: missing fields: {', '.join(sorted(missing))}")
+
     expected_id = compute_event_id(event)
     if event["id"] != expected_id:
         raise ValidationError("invalid: event id does not match")

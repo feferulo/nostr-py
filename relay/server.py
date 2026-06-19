@@ -63,6 +63,10 @@ class RelayServer:
                     continue
                 if message[0] == "EVENT":
                     event = message[1]
+                    if "id" not in event:
+                        await websocket.send(json.dumps(
+                            ["NOTICE", "error: event missing required field 'id'"]))
+                        continue
                     try:
                         validate_event(event)
                     except ValidationError as e:

@@ -121,9 +121,19 @@ change. For the full history, see the individual iteration docs in `iterations/`
   `#e`, `#p`) must be exact 64-char lowercase hex. Invalid REQs
   receive `["CLOSED", sub_id, "invalid: ..."]` per NIP-01.
 
-- **NOTICE for malformed input.** Invalid JSON and unknown message types
-  get a `["NOTICE", "error: ..."]` response. The connection survives —
-  no disconnection for bad messages.
+- **Event structural validation.** All 7 required fields (`id`, `pubkey`,
+  `created_at`, `kind`, `tags`, `content`, `sig`) are checked before
+  processing. Missing fields get `["OK", id, false, "invalid: ..."]`.
+
+- **Missing `id` gets NOTICE, not OK.** The OK response format requires
+  the event id. If `id` is absent, the server cannot form a valid OK,
+  so it sends a NOTICE instead. The `id` check lives in the server
+  (which needs it for response formatting), not in `validate_event`
+  (which only raises `ValidationError`).
+
+- **NOTICE for malformed input.** Invalid JSON, unknown message types,
+  and events missing `id` get a `["NOTICE", "error: ..."]` response.
+  The connection survives — no disconnection for bad messages.
 
 - **NOTICE uses `error:` prefix.** NIP-01 doesn't define NOTICE prefixes,
   but this is consistent with the machine-readable prefix convention in OK
