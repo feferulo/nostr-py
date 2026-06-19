@@ -46,6 +46,28 @@ change. For the full history, see the individual iteration docs in `iterations/`
   logic in one place and avoids duplicating it in SQL. If stress tests
   reveal this as a bottleneck, filtering can move to SQL queries.
 
+## Event kind policies
+
+- **`KindType` enum and `kind_type()` live in `relay/event.py`.**
+  Kind classification drives relay storage policy, not shared protocol
+  behavior. The client has no reason to classify kinds.
+
+- **Policy vs mechanism separation.** `kind_type()` classifies the
+  event (policy); `EventStorage` provides `add`, `store_replaceable`,
+  and `store_addressable` methods (mechanism). The server decides which
+  to call based on the classification.
+
+- **Undefined kinds are rejected.** Kinds outside all NIP-01 defined
+  ranges get `["OK", id, false, "invalid: unsupported event kind"]`.
+  Stricter than required but makes behavior explicit.
+
+- **Ephemeral events are broadcast but not stored.** No storage method
+  exists for them — the server skips the storage call entirely.
+
+- **`d_tag` column in the events table.** Extracted from event tags on
+  insert. Enables efficient addressable event lookup without parsing
+  JSON tags on every query.
+
 ## Event handling
 
 - **Duplicate events return `["OK", id, true, "duplicate: ..."]`.** The
@@ -87,7 +109,17 @@ change. For the full history, see the individual iteration docs in `iterations/`
 - **`since` is `>=`, `until` is `<=`.** Per NIP-01: "since <= created_at
   <= until holds."
 
-## Error handling
+## Validation and error handling
+
+- **`ValidationError` exception pattern.** Both `validate_event` and
+  `validate_filter` raise `ValidationError` instead of returning error
+  strings. The server uses a single try/except block per message type,
+  which scales cleanly as more validation steps are added.
+
+- **CLOSED message for invalid REQs.** Subscription IDs are validated
+  (non-empty, max 64 chars) and hex filter fields (`ids`, `authors`,
+  `#e`, `#p`) must be exact 64-char lowercase hex. Invalid REQs
+  receive `["CLOSED", sub_id, "invalid: ..."]` per NIP-01.
 
 - **NOTICE for malformed input.** Invalid JSON and unknown message types
   get a `["NOTICE", "error: ..."]` response. The connection survives —
@@ -110,6 +142,13 @@ change. For the full history, see the individual iteration docs in `iterations/`
 - **No client-side subscription bookkeeping on close.** `close()` sends
   the CLOSE message but doesn't track which subscriptions are active
   locally. No test demands it.
+
+## Testing
+
+- **`conftest.py` fixtures for relay tests.** `relay_server` provides a
+  single server instance; `make_relay_server` creates multiple instances
+  sharing the same `db_path` (used by the persistence test). Centralizes
+  server construction so changes propagate to one place.
 
 ## Infrastructure
 
