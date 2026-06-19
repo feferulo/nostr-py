@@ -4,7 +4,7 @@ from pathlib import Path
 
 import websockets
 
-from relay.event import ValidationError, is_replaceable, matches_filter, validate_event, validate_filter
+from relay.event import ValidationError, is_ephemeral, is_replaceable, matches_filter, validate_event, validate_filter
 from relay.storage import EventStorage
 
 
@@ -73,7 +73,9 @@ class RelayServer:
                         await websocket.send(json.dumps(
                             ["OK", event["id"], True, "duplicate: already have this event"]))
                     else:
-                        if is_replaceable(event["kind"]):
+                        if is_ephemeral(event["kind"]):
+                            pass
+                        elif is_replaceable(event["kind"]):
                             self._storage.store_replaceable(event)
                         else:
                             self._storage.add(event)
