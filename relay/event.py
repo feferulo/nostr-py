@@ -1,6 +1,7 @@
 """Relay-specific event logic: validation and filter matching."""
 
 import re
+from enum import Enum, auto
 
 from nostr.event import compute_event_id, verify_signature
 
@@ -9,16 +10,28 @@ _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _HEX_VALIDATED_KEYS = frozenset({"ids", "authors", "#e", "#p"})
 
 
+class KindType(Enum):
+    REGULAR = auto()
+    REPLACEABLE = auto()
+    EPHEMERAL = auto()
+    ADDRESSABLE = auto()
+    UNDEFINED = auto()
+
+
+def kind_type(kind: int) -> KindType:
+    if 1000 <= kind < 10000 or 4 <= kind < 45 or kind == 1 or kind == 2:
+        return KindType.REGULAR
+    if 10000 <= kind < 20000 or kind == 0 or kind == 3:
+        return KindType.REPLACEABLE
+    if 20000 <= kind < 30000:
+        return KindType.EPHEMERAL
+    if 30000 <= kind < 40000:
+        return KindType.ADDRESSABLE
+    return KindType.UNDEFINED
+
+
 class ValidationError(Exception):
     """Raised when an event or filter fails NIP-01 validation."""
-
-
-def is_replaceable(kind: int) -> bool:
-    return 10000 <= kind < 20000 or kind == 0 or kind == 3
-
-
-def is_ephemeral(kind: int) -> bool:
-    return 20000 <= kind < 30000
 
 
 def validate_filter(f: dict) -> None:

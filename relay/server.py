@@ -4,7 +4,7 @@ from pathlib import Path
 
 import websockets
 
-from relay.event import ValidationError, is_ephemeral, is_replaceable, matches_filter, validate_event, validate_filter
+from relay.event import KindType, ValidationError, kind_type, matches_filter, validate_event, validate_filter
 from relay.storage import EventStorage
 
 
@@ -69,16 +69,22 @@ class RelayServer:
                         await websocket.send(json.dumps(
                             ["OK", event["id"], False, str(e)]))
                         continue
+                    if kind_type(event["kind"]) == KindType.UNDEFINED:
+                        await websocket.send(json.dumps(
+                            ["OK", event["id"], False,
+                             "invalid: unsupported event kind"]))
+                        continue
                     if self._storage.has(event["id"]):
                         await websocket.send(json.dumps(
                             ["OK", event["id"], True, "duplicate: already have this event"]))
                     else:
-                        if is_ephemeral(event["kind"]):
-                            pass
-                        elif is_replaceable(event["kind"]):
-                            self._storage.store_replaceable(event)
-                        else:
-                            self._storage.add(event)
+                        match kind_type(event["kind"]):
+                            case KindType.EPHEMERAL:
+                                pass
+                            case KindType.REPLACEABLE:
+                                self._storage.store_replaceable(event)
+                            case _:
+                                self._storage.add(event)
                         await websocket.send(json.dumps(["OK", event["id"], True, ""]))
                         await self._notify_subscribers(event)
                 elif message[0] == "REQ":
