@@ -61,6 +61,10 @@ class RelayServer:
                     await websocket.send(json.dumps(
                         ["NOTICE", "error: invalid JSON"]))
                     continue
+                if not isinstance(message, list) or len(message) < 2:
+                    await websocket.send(json.dumps(
+                        ["NOTICE", "error: message must be a JSON array with at least 2 elements"]))
+                    continue
                 if message[0] == "EVENT":
                     event = message[1]
                     if "id" not in event:
@@ -94,6 +98,10 @@ class RelayServer:
                         await websocket.send(json.dumps(["OK", event["id"], True, ""]))
                         await self._notify_subscribers(event)
                 elif message[0] == "REQ":
+                    if len(message) < 3:
+                        await websocket.send(json.dumps(
+                            ["NOTICE", "error: REQ requires a subscription id and at least one filter"]))
+                        continue
                     sub_id = message[1]
                     try:
                         if not sub_id or len(sub_id) > 64:

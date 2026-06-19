@@ -131,9 +131,14 @@ change. For the full history, see the individual iteration docs in `iterations/`
   (which needs it for response formatting), not in `validate_event`
   (which only raises `ValidationError`).
 
+- **Message array bounds checking.** All messages must be JSON arrays
+  with at least 2 elements. REQ requires at least 3 (type, sub_id,
+  filter). Malformed messages get a NOTICE, not a crash.
+
 - **NOTICE for malformed input.** Invalid JSON, unknown message types,
-  and events missing `id` get a `["NOTICE", "error: ..."]` response.
-  The connection survives — no disconnection for bad messages.
+  events missing `id`, and structurally invalid messages get a
+  `["NOTICE", "error: ..."]` response. The connection survives — no
+  disconnection for bad messages.
 
 - **NOTICE uses `error:` prefix.** NIP-01 doesn't define NOTICE prefixes,
   but this is consistent with the machine-readable prefix convention in OK
