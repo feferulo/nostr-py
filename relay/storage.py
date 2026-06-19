@@ -21,7 +21,8 @@ class EventStorage:
                 kind INTEGER NOT NULL,
                 tags TEXT NOT NULL,
                 content TEXT NOT NULL,
-                sig TEXT NOT NULL
+                sig TEXT NOT NULL,
+                d_tag TEXT NOT NULL DEFAULT ''
             )
         """)
         self._conn.commit()
@@ -32,10 +33,17 @@ class EventStorage:
         ).fetchone()
         return row is not None
 
+    @staticmethod
+    def _extract_d_tag(event: dict) -> str:
+        for tag in event["tags"]:
+            if len(tag) >= 2 and tag[0] == "d":
+                return tag[1]
+        return ""
+
     def add(self, event: dict) -> None:
         self._conn.execute(
-            "INSERT INTO events (id, pubkey, created_at, kind, tags, content, sig) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO events (id, pubkey, created_at, kind, tags, content, sig, d_tag) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 event["id"],
                 event["pubkey"],
@@ -44,6 +52,7 @@ class EventStorage:
                 json.dumps(event["tags"]),
                 event["content"],
                 event["sig"],
+                self._extract_d_tag(event),
             ),
         )
         self._conn.commit()
@@ -57,6 +66,20 @@ class EventStorage:
         existing = self._conn.execute(
             "SELECT id, created_at FROM events WHERE pubkey = ? AND kind = ?",
             (event["pubkey"], event["kind"]),
+        ).fetchone()
+        if existing is not None:
+            old_id, old_ts = existing
+            if (event["created_at"], old_id) <= (old_ts, event["id"]):
+                return
+            self._conn.execute("DELETE FROM events WHERE id = ?", (old_id,))
+        self.add(event)
+
+    def store_addressable(self, event: dict) -> None:
+        """Store an addressable event, keeping only the latest per pubkey+kind+d tag."""
+        d_tag = self._extract_d_tag(event)
+        existing = self._conn.execute(
+            "SELECT id, created_at FROM events WHERE pubkey = ? AND kind = ? AND d_tag = ?",
+            (event["pubkey"], event["kind"], d_tag),
         ).fetchone()
         if existing is not None:
             old_id, old_ts = existing

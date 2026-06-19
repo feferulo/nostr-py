@@ -83,6 +83,8 @@ class RelayServer:
                                 pass
                             case KindType.REPLACEABLE:
                                 self._storage.store_replaceable(event)
+                            case KindType.ADDRESSABLE:
+                                self._storage.store_addressable(event)
                             case _:
                                 self._storage.add(event)
                         await websocket.send(json.dumps(["OK", event["id"], True, ""]))
