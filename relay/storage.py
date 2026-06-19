@@ -48,6 +48,23 @@ class EventStorage:
         )
         self._conn.commit()
 
+    def store_replaceable(self, event: dict) -> None:
+        """Store a replaceable event, keeping only the latest per pubkey+kind.
+
+        If an existing event has a newer timestamp (or same timestamp with
+        a lower id), the incoming event is discarded.
+        """
+        existing = self._conn.execute(
+            "SELECT id, created_at FROM events WHERE pubkey = ? AND kind = ?",
+            (event["pubkey"], event["kind"]),
+        ).fetchone()
+        if existing is not None:
+            old_id, old_ts = existing
+            if (event["created_at"], old_id) <= (old_ts, event["id"]):
+                return
+            self._conn.execute("DELETE FROM events WHERE id = ?", (old_id,))
+        self.add(event)
+
     def _row_to_event(self, row: tuple) -> dict:
         return {
             "id": row[0],

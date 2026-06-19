@@ -4,7 +4,7 @@ from pathlib import Path
 
 import websockets
 
-from relay.event import ValidationError, matches_filter, validate_event, validate_filter
+from relay.event import ValidationError, is_replaceable, matches_filter, validate_event, validate_filter
 from relay.storage import EventStorage
 
 
@@ -73,7 +73,10 @@ class RelayServer:
                         await websocket.send(json.dumps(
                             ["OK", event["id"], True, "duplicate: already have this event"]))
                     else:
-                        self._storage.add(event)
+                        if is_replaceable(event["kind"]):
+                            self._storage.store_replaceable(event)
+                        else:
+                            self._storage.add(event)
                         await websocket.send(json.dumps(["OK", event["id"], True, ""]))
                         await self._notify_subscribers(event)
                 elif message[0] == "REQ":

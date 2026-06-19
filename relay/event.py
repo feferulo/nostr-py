@@ -13,6 +13,10 @@ class ValidationError(Exception):
     """Raised when an event or filter fails NIP-01 validation."""
 
 
+def is_replaceable(kind: int) -> bool:
+    return 10000 <= kind < 20000 or kind == 0 or kind == 3
+
+
 def validate_filter(f: dict) -> None:
     """Validate a NIP-01 filter's hex-valued fields.
 
