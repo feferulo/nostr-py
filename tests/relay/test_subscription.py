@@ -5,22 +5,20 @@ import pytest
 import websockets
 from coincurve import PrivateKey
 
-from relay.server import RelayServer
 from nostr.event import make_event
 
 
 @pytest.mark.asyncio
-async def test_new_event_pushed_to_matching_subscription():
+async def test_new_event_pushed_to_matching_subscription(relay_server):
     """
     NIP-01: After sending stored events and EOSE, the relay continues to
     send new events that match the subscription's filters in real time.
     """
     sk = PrivateKey()
 
-    server = RelayServer(host="localhost", port=0)
-    async with server.run():
-        async with websockets.connect(server.uri) as subscriber, \
-                   websockets.connect(server.uri) as publisher:
+    async with relay_server.run():
+        async with websockets.connect(relay_server.uri) as subscriber, \
+                   websockets.connect(relay_server.uri) as publisher:
             # Subscriber opens a subscription for kind 1
             await subscriber.send(json.dumps(["REQ", "sub1", {"kinds": [1]}]))
             eose = json.loads(await asyncio.wait_for(subscriber.recv(), timeout=2))
@@ -40,17 +38,16 @@ async def test_new_event_pushed_to_matching_subscription():
 
 
 @pytest.mark.asyncio
-async def test_req_with_same_sub_id_replaces_subscription():
+async def test_req_with_same_sub_id_replaces_subscription(relay_server):
     """
     NIP-01: Sending a REQ with an already-used subscription id should
     replace the previous subscription's filters, not create a duplicate.
     """
     sk = PrivateKey()
 
-    server = RelayServer(host="localhost", port=0)
-    async with server.run():
-        async with websockets.connect(server.uri) as subscriber, \
-                   websockets.connect(server.uri) as publisher:
+    async with relay_server.run():
+        async with websockets.connect(relay_server.uri) as subscriber, \
+                   websockets.connect(relay_server.uri) as publisher:
             # Subscribe to kind 1
             await subscriber.send(json.dumps(["REQ", "sub1", {"kinds": [1]}]))
             eose = json.loads(await asyncio.wait_for(subscriber.recv(), timeout=2))

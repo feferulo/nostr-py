@@ -5,12 +5,11 @@ import pytest
 import websockets
 from coincurve import PrivateKey
 
-from relay.server import RelayServer
 from nostr.event import make_event
 
 
 @pytest.mark.asyncio
-async def test_close_stops_subscription():
+async def test_close_stops_subscription(relay_server):
     """
     NIP-01: A client sends ["CLOSE", <sub_id>] to terminate a subscription.
     After CLOSE, new events matching the old subscription's filters should
@@ -18,10 +17,9 @@ async def test_close_stops_subscription():
     """
     sk = PrivateKey()
 
-    server = RelayServer(host="localhost", port=0)
-    async with server.run():
-        async with websockets.connect(server.uri) as subscriber, \
-                   websockets.connect(server.uri) as publisher:
+    async with relay_server.run():
+        async with websockets.connect(relay_server.uri) as subscriber, \
+                   websockets.connect(relay_server.uri) as publisher:
             # Open subscription for kind 1
             await subscriber.send(json.dumps(["REQ", "sub1", {"kinds": [1]}]))
             eose = json.loads(await asyncio.wait_for(subscriber.recv(), timeout=2))

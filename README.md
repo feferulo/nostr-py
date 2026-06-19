@@ -7,7 +7,7 @@ A NIP-01 Nostr relay and client implementation, built test-first in Python.
 A from-scratch implementation of the [Nostr](https://github.com/nostr-protocol/nostr) base protocol ([NIP-01](https://github.com/nostr-protocol/nips/blob/master/01.md)), developed using strict TDD. The project includes three packages:
 
 - **`nostr/`** -- shared protocol primitives (event building, id computation, Schnorr signing/verification).
-- **`relay/`** -- a WebSocket relay server that accepts events, validates them, stores them in memory, and serves them to subscribers.
+- **`relay/`** -- a WebSocket relay server that accepts events, validates them, stores them in SQLite, and serves them to subscribers.
 - **`client/`** -- a minimal client that connects to a relay, publishes events, subscribes, and receives events.
 
 ## Requirements

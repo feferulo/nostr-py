@@ -36,10 +36,15 @@ change. For the full history, see the individual iteration docs in `iterations/`
 
 ## Storage
 
-- **In-memory list + set.** Events are stored in a `list[dict]` for ordered
-  retrieval and a `set[str]` of event ids for O(1) duplicate detection.
-  No indexing, no persistence. This will change when a test or real usage
-  demands durability or query performance.
+- **SQLite via `EventStorage`.** Events are stored in a SQLite database
+  (`relay/storage.py`). The server accepts a `db_path` parameter
+  (defaults to `:memory:` for tests). WAL mode is enabled for concurrent
+  read performance.
+
+- **Query filtering still in Python.** `EventStorage.query()` loads all
+  rows and applies `matches_filter` in Python. This keeps the filter
+  logic in one place and avoids duplicating it in SQL. If stress tests
+  reveal this as a bottleneck, filtering can move to SQL queries.
 
 ## Event handling
 

@@ -6,11 +6,10 @@ import websockets
 from coincurve import PrivateKey
 
 from nostr.event import make_event
-from relay.server import RelayServer
 
 
 @pytest.mark.asyncio
-async def test_relay_responds_ok_to_event():
+async def test_relay_responds_ok_to_event(relay_server):
     """
     NIP-01: Relays send OK messages in response to EVENT messages from clients.
     '["OK", <event_id>, true|false, <message>]'
@@ -21,9 +20,8 @@ async def test_relay_responds_ok_to_event():
     sk = PrivateKey()
     event = make_event(sk)
 
-    server = RelayServer(host="localhost", port=0)
-    async with server.run():
-        async with websockets.connect(server.uri) as ws:
+    async with relay_server.run():
+        async with websockets.connect(relay_server.uri) as ws:
             await ws.send(json.dumps(["EVENT", event]))
             raw = await asyncio.wait_for(ws.recv(), timeout=2)
             response = json.loads(raw)
@@ -32,7 +30,7 @@ async def test_relay_responds_ok_to_event():
 
 
 @pytest.mark.asyncio
-async def test_relay_rejects_event_with_invalid_id():
+async def test_relay_rejects_event_with_invalid_id(relay_server):
     """
     NIP-01: id is the sha256 of the serialized event. If the id doesn't
     match the content, the relay must reject it.
@@ -41,9 +39,8 @@ async def test_relay_rejects_event_with_invalid_id():
     event = make_event(sk)
     event["id"] = "ff" * 32  # wrong id
 
-    server = RelayServer(host="localhost", port=0)
-    async with server.run():
-        async with websockets.connect(server.uri) as ws:
+    async with relay_server.run():
+        async with websockets.connect(relay_server.uri) as ws:
             await ws.send(json.dumps(["EVENT", event]))
             raw = await asyncio.wait_for(ws.recv(), timeout=2)
             response = json.loads(raw)
@@ -55,7 +52,7 @@ async def test_relay_rejects_event_with_invalid_id():
 
 
 @pytest.mark.asyncio
-async def test_relay_rejects_event_with_invalid_sig():
+async def test_relay_rejects_event_with_invalid_sig(relay_server):
     """
     NIP-01: sig is a Schnorr signature over the event id, verifiable
     against the pubkey. A bad signature must be rejected.
@@ -64,9 +61,8 @@ async def test_relay_rejects_event_with_invalid_sig():
     event = make_event(sk)
     event["sig"] = "ab" * 64  # wrong signature, correct id
 
-    server = RelayServer(host="localhost", port=0)
-    async with server.run():
-        async with websockets.connect(server.uri) as ws:
+    async with relay_server.run():
+        async with websockets.connect(relay_server.uri) as ws:
             await ws.send(json.dumps(["EVENT", event]))
             raw = await asyncio.wait_for(ws.recv(), timeout=2)
             response = json.loads(raw)

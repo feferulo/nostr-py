@@ -1,9 +1,11 @@
 import json
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import websockets
 
 from relay.event import ValidationError, matches_filter, validate_event, validate_filter
+from relay.storage import EventStorage
 
 
 class RelayServer:
@@ -21,15 +23,15 @@ class RelayServer:
     Malformed messages (invalid JSON, unknown types) receive a NOTICE
     response without killing the connection.
 
-    Events are stored in memory for the lifetime of the server instance.
+    Events are stored in a SQLite database.
     """
 
-    def __init__(self, host: str = "localhost", port: int = 0):
+    def __init__(self, host: str = "localhost", port: int = 0,
+                 db_path: Path | str = ":memory:"):
         self.host = host
         self._requested_port = port
         self._server: websockets.Server | None = None
-        self._events: list[dict] = []
-        self._event_ids: set[str] = set()
+        self._storage = EventStorage(db_path)
         self._subscriptions: dict[websockets.ServerConnection, dict[str, list[dict]]] = {}
 
     @property
@@ -67,12 +69,11 @@ class RelayServer:
                         await websocket.send(json.dumps(
                             ["OK", event["id"], False, str(e)]))
                         continue
-                    if event["id"] in self._event_ids:
+                    if self._storage.has(event["id"]):
                         await websocket.send(json.dumps(
                             ["OK", event["id"], True, "duplicate: already have this event"]))
                     else:
-                        self._event_ids.add(event["id"])
-                        self._events.append(event)
+                        self._storage.add(event)
                         await websocket.send(json.dumps(["OK", event["id"], True, ""]))
                         await self._notify_subscribers(event)
                 elif message[0] == "REQ":
@@ -89,17 +90,7 @@ class RelayServer:
                             ["CLOSED", sub_id, str(e)]))
                         continue
                     self._subscriptions[websocket][sub_id] = filters
-                    matched_ids = set()
-                    matched = []
-                    for f in filters:
-                        hits = [e for e in self._events if matches_filter(e, f)]
-                        hits.sort(key=lambda e: (-e["created_at"], e["id"]))
-                        if "limit" in f:
-                            hits = hits[:f["limit"]]
-                        for e in hits:
-                            if e["id"] not in matched_ids:
-                                matched_ids.add(e["id"])
-                                matched.append(e)
+                    matched = self._storage.query(filters)
                     for event in matched:
                         await websocket.send(json.dumps(["EVENT", sub_id, event]))
                     await websocket.send(json.dumps(["EOSE", sub_id]))

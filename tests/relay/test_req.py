@@ -5,12 +5,11 @@ import pytest
 import websockets
 from coincurve import PrivateKey
 
-from relay.server import RelayServer
 from nostr.event import make_event
 
 
 @pytest.mark.asyncio
-async def test_req_returns_stored_event_and_eose():
+async def test_req_returns_stored_event_and_eose(relay_server):
     """
     NIP-01: When a client sends ["REQ", <sub_id>, <filter>], the relay
     returns stored events matching the filter as ["EVENT", <sub_id>, <event>],
@@ -21,9 +20,8 @@ async def test_req_returns_stored_event_and_eose():
     sk = PrivateKey()
     event = make_event(sk)
 
-    server = RelayServer(host="localhost", port=0)
-    async with server.run():
-        async with websockets.connect(server.uri) as ws:
+    async with relay_server.run():
+        async with websockets.connect(relay_server.uri) as ws:
             # Publish an event
             await ws.send(json.dumps(["EVENT", event]))
             ok = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
@@ -42,7 +40,7 @@ async def test_req_returns_stored_event_and_eose():
 
 
 @pytest.mark.asyncio
-async def test_req_filters_by_kind():
+async def test_req_filters_by_kind(relay_server):
     """
     NIP-01: A filter with "kinds" returns only events whose kind is in the list.
     "All conditions of a filter that are specified must match for an event
@@ -52,9 +50,8 @@ async def test_req_filters_by_kind():
     event_kind1 = make_event(sk, content="kind 1", kind=1)
     event_kind2 = make_event(sk, content="kind 2", kind=2)
 
-    server = RelayServer(host="localhost", port=0)
-    async with server.run():
-        async with websockets.connect(server.uri) as ws:
+    async with relay_server.run():
+        async with websockets.connect(relay_server.uri) as ws:
             # Publish both events
             await ws.send(json.dumps(["EVENT", event_kind1]))
             ok1 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
@@ -77,7 +74,7 @@ async def test_req_filters_by_kind():
 
 
 @pytest.mark.asyncio
-async def test_req_filters_by_ids():
+async def test_req_filters_by_ids(relay_server):
     """
     NIP-01: A filter with "ids" returns only events whose id is in the list.
     """
@@ -85,9 +82,8 @@ async def test_req_filters_by_ids():
     event_a = make_event(sk, content="aaa")
     event_b = make_event(sk, content="bbb")
 
-    server = RelayServer(host="localhost", port=0)
-    async with server.run():
-        async with websockets.connect(server.uri) as ws:
+    async with relay_server.run():
+        async with websockets.connect(relay_server.uri) as ws:
             await ws.send(json.dumps(["EVENT", event_a]))
             ok1 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
             assert ok1[2] is True
@@ -109,7 +105,7 @@ async def test_req_filters_by_ids():
 
 
 @pytest.mark.asyncio
-async def test_req_filters_by_authors():
+async def test_req_filters_by_authors(relay_server):
     """
     NIP-01: A filter with "authors" returns only events whose pubkey is
     in the list.
@@ -119,9 +115,8 @@ async def test_req_filters_by_authors():
     event_alice = make_event(sk_alice, content="from alice")
     event_bob = make_event(sk_bob, content="from bob")
 
-    server = RelayServer(host="localhost", port=0)
-    async with server.run():
-        async with websockets.connect(server.uri) as ws:
+    async with relay_server.run():
+        async with websockets.connect(relay_server.uri) as ws:
             await ws.send(json.dumps(["EVENT", event_alice]))
             ok1 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
             assert ok1[2] is True
@@ -143,7 +138,7 @@ async def test_req_filters_by_authors():
 
 
 @pytest.mark.asyncio
-async def test_req_filters_by_since():
+async def test_req_filters_by_since(relay_server):
     """
     NIP-01: A filter with "since" returns only events with created_at
     greater than or equal to the since value.
@@ -152,9 +147,8 @@ async def test_req_filters_by_since():
     old_event = make_event(sk, content="old", created_at=1000)
     new_event = make_event(sk, content="new", created_at=2000)
 
-    server = RelayServer(host="localhost", port=0)
-    async with server.run():
-        async with websockets.connect(server.uri) as ws:
+    async with relay_server.run():
+        async with websockets.connect(relay_server.uri) as ws:
             await ws.send(json.dumps(["EVENT", old_event]))
             ok1 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
             assert ok1[2] is True
@@ -175,7 +169,7 @@ async def test_req_filters_by_since():
 
 
 @pytest.mark.asyncio
-async def test_req_filters_by_until():
+async def test_req_filters_by_until(relay_server):
     """
     NIP-01: A filter with "until" returns only events with created_at
     less than or equal to the until value.
@@ -184,9 +178,8 @@ async def test_req_filters_by_until():
     old_event = make_event(sk, content="old", created_at=1000)
     new_event = make_event(sk, content="new", created_at=2000)
 
-    server = RelayServer(host="localhost", port=0)
-    async with server.run():
-        async with websockets.connect(server.uri) as ws:
+    async with relay_server.run():
+        async with websockets.connect(relay_server.uri) as ws:
             await ws.send(json.dumps(["EVENT", old_event]))
             ok1 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
             assert ok1[2] is True
@@ -207,7 +200,7 @@ async def test_req_filters_by_until():
 
 
 @pytest.mark.asyncio
-async def test_req_filters_by_limit():
+async def test_req_filters_by_limit(relay_server):
     """
     NIP-01: A filter with "limit" returns at most that many events,
     from the latest ones.
@@ -217,9 +210,8 @@ async def test_req_filters_by_limit():
     event2 = make_event(sk, content="second", created_at=2000)
     event3 = make_event(sk, content="third", created_at=3000)
 
-    server = RelayServer(host="localhost", port=0)
-    async with server.run():
-        async with websockets.connect(server.uri) as ws:
+    async with relay_server.run():
+        async with websockets.connect(relay_server.uri) as ws:
             for ev in [event1, event2, event3]:
                 await ws.send(json.dumps(["EVENT", ev]))
                 ok = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
@@ -241,7 +233,7 @@ async def test_req_filters_by_limit():
 
 
 @pytest.mark.asyncio
-async def test_req_limit_tiebreak_by_id():
+async def test_req_limit_tiebreak_by_id(relay_server):
     """
     NIP-01: "in the case of ties the event with the lowest id (first in
     lexical order) should be first."
@@ -257,9 +249,8 @@ async def test_req_limit_tiebreak_by_id():
     # order disagrees with the expected lexical tiebreak order.
     chosen = [by_id[2], by_id[1], by_id[0]]
 
-    server = RelayServer(host="localhost", port=0)
-    async with server.run():
-        async with websockets.connect(server.uri) as ws:
+    async with relay_server.run():
+        async with websockets.connect(relay_server.uri) as ws:
             for ev in chosen:
                 await ws.send(json.dumps(["EVENT", ev]))
                 ok = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
@@ -279,7 +270,7 @@ async def test_req_limit_tiebreak_by_id():
 
 
 @pytest.mark.asyncio
-async def test_req_filters_by_tag():
+async def test_req_filters_by_tag(relay_server):
     """
     NIP-01: '#<single-letter>' filter matches events that have a tag
     with that letter where "the event and filter condition values must
@@ -292,9 +283,8 @@ async def test_req_filters_by_tag():
     event_other = make_event(sk, content="other", tags=[["p", other_pubkey]])
     event_no_tags = make_event(sk, content="no tags")
 
-    server = RelayServer(host="localhost", port=0)
-    async with server.run():
-        async with websockets.connect(server.uri) as ws:
+    async with relay_server.run():
+        async with websockets.connect(relay_server.uri) as ws:
             for ev in [event_tagged, event_other, event_no_tags]:
                 await ws.send(json.dumps(["EVENT", ev]))
                 ok = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))

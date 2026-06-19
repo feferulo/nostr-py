@@ -5,12 +5,11 @@ import pytest
 import websockets
 from coincurve import PrivateKey
 
-from relay.server import RelayServer
 from nostr.event import make_event
 
 
 @pytest.mark.asyncio
-async def test_duplicate_event_returns_ok_with_duplicate_prefix():
+async def test_duplicate_event_returns_ok_with_duplicate_prefix(relay_server):
     """
     NIP-01: Sending the same event twice should return
     ["OK", <id>, true, "duplicate: ..."] the second time, and the
@@ -19,9 +18,8 @@ async def test_duplicate_event_returns_ok_with_duplicate_prefix():
     sk = PrivateKey()
     event = make_event(sk)
 
-    server = RelayServer(host="localhost", port=0)
-    async with server.run():
-        async with websockets.connect(server.uri) as ws:
+    async with relay_server.run():
+        async with websockets.connect(relay_server.uri) as ws:
             # First send — accepted
             await ws.send(json.dumps(["EVENT", event]))
             ok1 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
@@ -48,7 +46,7 @@ async def test_duplicate_event_returns_ok_with_duplicate_prefix():
 
 
 @pytest.mark.asyncio
-async def test_duplicate_event_not_broadcast_to_subscribers():
+async def test_duplicate_event_not_broadcast_to_subscribers(relay_server):
     """
     A duplicate event should not be pushed to subscribers. They already
     received it the first time.
@@ -56,10 +54,9 @@ async def test_duplicate_event_not_broadcast_to_subscribers():
     sk = PrivateKey()
     event = make_event(sk)
 
-    server = RelayServer(host="localhost", port=0)
-    async with server.run():
-        async with websockets.connect(server.uri) as subscriber, \
-                   websockets.connect(server.uri) as publisher:
+    async with relay_server.run():
+        async with websockets.connect(relay_server.uri) as subscriber, \
+                   websockets.connect(relay_server.uri) as publisher:
             # Subscriber opens a subscription
             await subscriber.send(json.dumps(["REQ", "sub1", {}]))
             eose = json.loads(await asyncio.wait_for(subscriber.recv(), timeout=2))
