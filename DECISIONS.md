@@ -184,8 +184,8 @@ change. For the full history, see the individual iteration docs in `iterations/`
 - **`uv` for all dependency management.** No bare `pip install`. Runtime
   and dev dependencies tracked in `pyproject.toml` with `uv.lock` committed.
 
-- **Relay entry point: `uv run python -m relay`.** Hardcoded to
-  `localhost:9700`. No CLI argument parsing — no test demands it.
+- **Relay entry point: `uv run python -m relay`.** Accepts `--port`
+  (default 9700) and `--db` (default `:memory:`) via argparse.
 
 - **Prometheus metrics on port 9701.** `prometheus_client`'s built-in
   HTTP server runs alongside the relay. Metrics live in

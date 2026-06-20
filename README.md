@@ -39,10 +39,12 @@ uv run pytest -v
 
 ```bash
 uv run python -m relay
+uv run python -m relay --port 9700 --db relay.db
 ```
 
-This starts the relay on `ws://localhost:9700` and exposes Prometheus
-metrics at `http://localhost:9701/metrics`.
+This starts the relay on `ws://localhost:9700` (default) and exposes
+Prometheus metrics at `http://localhost:9701/metrics`. Use `--db` to
+persist events to a file instead of in-memory storage.
 
 ## Metrics
 
