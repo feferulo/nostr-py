@@ -1,6 +1,14 @@
-# nostr-py
+<p align="center">
+  <img src="https://raw.githubusercontent.com/mbarulli/nostr-logo/main/PNG/nostr-logo-purple-on-white-929x363.png" alt="nostr" width="400">
+</p>
 
-A NIP-01 Nostr relay and client implementation, built test-first in Python.
+<h1 align="center">nostr-py</h1>
+
+<p align="center">
+  A NIP-01 Nostr relay and client implementation in Python.
+</p>
+
+---
 
 ## What is this
 
