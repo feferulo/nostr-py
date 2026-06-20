@@ -86,10 +86,10 @@ class EventStorage:
             if (event["created_at"], old_id) <= (old_ts, event["id"]):
                 return
             self._conn.execute("DELETE FROM events WHERE id = ?", (old_id,))
-        else:
-            EVENTS_STORED.inc()
         self._insert(event)
         self._conn.commit()
+        if existing is None:
+            EVENTS_STORED.inc()
 
     def store_addressable(self, event: dict) -> None:
         """Store an addressable event, keeping only the latest per pubkey+kind+d tag.
@@ -113,8 +113,6 @@ class EventStorage:
             if (event["created_at"], old_id) <= (old_ts, event["id"]):
                 return
             self._conn.execute("DELETE FROM events WHERE id = ?", (old_id,))
-        else:
-            EVENTS_STORED.inc()
         self._insert(event)
         if not d_tag_values:
             self._conn.execute(
@@ -122,6 +120,8 @@ class EventStorage:
                 (event["id"],),
             )
         self._conn.commit()
+        if existing is None:
+            EVENTS_STORED.inc()
 
     def _row_to_event(self, row: tuple) -> dict:
         return {
