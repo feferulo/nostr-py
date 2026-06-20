@@ -43,7 +43,7 @@ class EventStorage:
         ).fetchone()
         return row is not None
 
-    def add(self, event: dict) -> None:
+    def _insert(self, event: dict) -> None:
         self._conn.execute(
             "INSERT INTO events (id, pubkey, created_at, kind, tags, content, sig) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -63,6 +63,9 @@ class EventStorage:
                     "INSERT INTO event_tags (event_id, tag_name, tag_value) VALUES (?, ?, ?)",
                     (event["id"], tag[0], tag[1]),
                 )
+
+    def add(self, event: dict) -> None:
+        self._insert(event)
         self._conn.commit()
 
     def store_replaceable(self, event: dict) -> None:
@@ -80,7 +83,8 @@ class EventStorage:
             if (event["created_at"], old_id) <= (old_ts, event["id"]):
                 return
             self._conn.execute("DELETE FROM events WHERE id = ?", (old_id,))
-        self.add(event)
+        self._insert(event)
+        self._conn.commit()
 
     def store_addressable(self, event: dict) -> None:
         """Store an addressable event, keeping only the latest per pubkey+kind+d tag.
@@ -104,13 +108,13 @@ class EventStorage:
             if (event["created_at"], old_id) <= (old_ts, event["id"]):
                 return
             self._conn.execute("DELETE FROM events WHERE id = ?", (old_id,))
-        self.add(event)
+        self._insert(event)
         if not d_tag_values:
             self._conn.execute(
                 "INSERT INTO event_tags (event_id, tag_name, tag_value) VALUES (?, 'd', '')",
                 (event["id"],),
             )
-            self._conn.commit()
+        self._conn.commit()
 
     def _row_to_event(self, row: tuple) -> dict:
         return {
