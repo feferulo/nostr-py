@@ -70,6 +70,36 @@ async def test_addressable_different_d_tags_coexist(relay_server):
 
 
 @pytest.mark.asyncio
+async def test_addressable_no_d_tag_replaces_empty_d_tag(relay_server):
+    """
+    NIP-01: Addressable events are keyed by kind+pubkey+d tag value.
+    An event with no d tag and an event with ["d", ""] should be treated
+    as the same addressable identity (both have an empty d tag value).
+    """
+    sk = PrivateKey()
+    with_empty_d = make_event(sk, content="empty d", kind=30000, created_at=1000, tags=[["d", ""]])
+    without_d = make_event(sk, content="no d", kind=30000, created_at=2000, tags=[])
+
+    async with relay_server.run():
+        async with websockets.connect(relay_server.uri) as ws:
+            await ws.send(json.dumps(["EVENT", with_empty_d]))
+            ok1 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+            assert ok1[2] is True
+
+            await ws.send(json.dumps(["EVENT", without_d]))
+            ok2 = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+            assert ok2[2] is True
+
+            await ws.send(json.dumps(["REQ", "sub1", {"kinds": [30000]}]))
+            msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+            assert msg[0] == "EVENT"
+            assert msg[2]["id"] == without_d["id"]
+
+            eose = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+            assert eose == ["EOSE", "sub1"]
+
+
+@pytest.mark.asyncio
 async def test_addressable_keeps_newer_not_older(relay_server):
     """
     NIP-01: If an older addressable event arrives after a newer one with

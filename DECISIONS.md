@@ -41,16 +41,21 @@ change. For the full history, see the individual iteration docs in `iterations/`
   (defaults to `:memory:` for tests). WAL mode is enabled for concurrent
   read performance.
 
-- **Query filtering in SQL; broadcast filtering in Python.**
-  `EventStorage.query()` builds SQL WHERE clauses for `ids`, `authors`,
-  `kinds`, `since`, `until`, and `limit`. Tag filters (`#<letter>`) are
-  still applied in Python because tags are stored as JSON blobs — a tag
-  index table would be a separate iteration. Real-time broadcast
+- **Query filtering entirely in SQL; broadcast filtering in Python.**
+  `EventStorage.query()` builds SQL WHERE clauses for all NIP-01 filter
+  fields including tag filters. Real-time broadcast
   (`_notify_subscribers`) uses `matches_filter` in Python, since those
   events are already in memory and haven't been stored yet. The two
   filtering paths must produce identical results; the existing test suite
   exercises both paths (stored queries and real-time push) and will catch
   divergence.
+
+- **`event_tags` table for tag indexing.** Single-letter tags are
+  extracted on insert into a separate table with an index on
+  `(tag_name, tag_value)`. NIP-01 specifies that "all single-letter key
+  tags are expected to be indexed by relays." Tag filters use a
+  subquery against this table. The JSON `tags` column is kept for
+  reconstructing the full event on read.
 
 ## Event kind policies
 
@@ -70,9 +75,10 @@ change. For the full history, see the individual iteration docs in `iterations/`
 - **Ephemeral events are broadcast but not stored.** No storage method
   exists for them — the server skips the storage call entirely.
 
-- **`d_tag` column in the events table.** Extracted from event tags on
-  insert. Enables efficient addressable event lookup without parsing
-  JSON tags on every query.
+- **Addressable event lookup via `event_tags`.** `store_addressable`
+  queries the `event_tags` table for the `d` tag instead of a dedicated
+  column. Events with no `d` tag use a `NOT EXISTS` subquery. This
+  eliminated the redundant `d_tag` column from the `events` table.
 
 ## Event handling
 

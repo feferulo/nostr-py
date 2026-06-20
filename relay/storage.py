@@ -20,9 +20,19 @@ class EventStorage:
                 kind INTEGER NOT NULL,
                 tags TEXT NOT NULL,
                 content TEXT NOT NULL,
-                sig TEXT NOT NULL,
-                d_tag TEXT NOT NULL DEFAULT ''
+                sig TEXT NOT NULL
             )
+        """)
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS event_tags (
+                event_id TEXT NOT NULL REFERENCES events(id),
+                tag_name TEXT NOT NULL,
+                tag_value TEXT NOT NULL
+            )
+        """)
+        self._conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_event_tags_lookup
+            ON event_tags (tag_name, tag_value)
         """)
         self._conn.commit()
 
@@ -32,17 +42,10 @@ class EventStorage:
         ).fetchone()
         return row is not None
 
-    @staticmethod
-    def _extract_d_tag(event: dict) -> str:
-        for tag in event["tags"]:
-            if len(tag) >= 2 and tag[0] == "d":
-                return tag[1]
-        return ""
-
     def add(self, event: dict) -> None:
         self._conn.execute(
-            "INSERT INTO events (id, pubkey, created_at, kind, tags, content, sig, d_tag) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO events (id, pubkey, created_at, kind, tags, content, sig) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (
                 event["id"],
                 event["pubkey"],
@@ -51,10 +54,19 @@ class EventStorage:
                 json.dumps(event["tags"]),
                 event["content"],
                 event["sig"],
-                self._extract_d_tag(event),
             ),
         )
+        for tag in event["tags"]:
+            if len(tag) >= 2 and len(tag[0]) == 1 and tag[0].isalpha():
+                self._conn.execute(
+                    "INSERT INTO event_tags (event_id, tag_name, tag_value) VALUES (?, ?, ?)",
+                    (event["id"], tag[0], tag[1]),
+                )
         self._conn.commit()
+
+    def _delete_event(self, event_id: str) -> None:
+        self._conn.execute("DELETE FROM event_tags WHERE event_id = ?", (event_id,))
+        self._conn.execute("DELETE FROM events WHERE id = ?", (event_id,))
 
     def store_replaceable(self, event: dict) -> None:
         """Store a replaceable event, keeping only the latest per pubkey+kind.
@@ -70,22 +82,38 @@ class EventStorage:
             old_id, old_ts = existing
             if (event["created_at"], old_id) <= (old_ts, event["id"]):
                 return
-            self._conn.execute("DELETE FROM events WHERE id = ?", (old_id,))
+            self._delete_event(old_id)
         self.add(event)
 
     def store_addressable(self, event: dict) -> None:
-        """Store an addressable event, keeping only the latest per pubkey+kind+d tag."""
-        d_tag = self._extract_d_tag(event)
+        """Store an addressable event, keeping only the latest per pubkey+kind+d tag.
+
+        Events with no d tag are treated as having an empty d tag value,
+        matching the behavior of ["d", ""].
+        """
+        d_tag_values = [
+            tag[1] for tag in event["tags"]
+            if len(tag) >= 2 and tag[0] == "d"
+        ]
+        d_value = d_tag_values[0] if d_tag_values else ""
         existing = self._conn.execute(
-            "SELECT id, created_at FROM events WHERE pubkey = ? AND kind = ? AND d_tag = ?",
-            (event["pubkey"], event["kind"], d_tag),
+            "SELECT e.id, e.created_at FROM events e "
+            "JOIN event_tags t ON e.id = t.event_id "
+            "WHERE e.pubkey = ? AND e.kind = ? AND t.tag_name = 'd' AND t.tag_value = ?",
+            (event["pubkey"], event["kind"], d_value),
         ).fetchone()
         if existing is not None:
             old_id, old_ts = existing
             if (event["created_at"], old_id) <= (old_ts, event["id"]):
                 return
-            self._conn.execute("DELETE FROM events WHERE id = ?", (old_id,))
+            self._delete_event(old_id)
         self.add(event)
+        if not d_tag_values:
+            self._conn.execute(
+                "INSERT INTO event_tags (event_id, tag_name, tag_value) VALUES (?, 'd', '')",
+                (event["id"],),
+            )
+            self._conn.commit()
 
     def _row_to_event(self, row: tuple) -> dict:
         return {
@@ -122,6 +150,15 @@ class EventStorage:
         if "until" in f:
             clauses.append("created_at <= ?")
             params.append(f["until"])
+        for key, values in f.items():
+            if key.startswith("#") and len(key) == 2 and key[1].isalpha():
+                placeholders = ",".join("?" for _ in values)
+                clauses.append(
+                    f"id IN (SELECT event_id FROM event_tags "
+                    f"WHERE tag_name = ? AND tag_value IN ({placeholders}))"
+                )
+                params.append(key[1])
+                params.extend(values)
 
         where = " AND ".join(clauses) if clauses else "1"
         sql = f"SELECT id, pubkey, created_at, kind, tags, content, sig FROM events WHERE {where}"
@@ -131,37 +168,18 @@ class EventStorage:
             params.append(f["limit"])
         return sql, params
 
-    @staticmethod
-    def _matches_tag_filters(event: dict, f: dict) -> bool:
-        for key, values in f.items():
-            if key.startswith("#") and len(key) == 2 and key[1].isalpha():
-                tag_letter = key[1]
-                event_tag_values = {
-                    tag[1] for tag in event["tags"]
-                    if len(tag) >= 2 and tag[0] == tag_letter
-                }
-                if not event_tag_values.intersection(values):
-                    return False
-        return True
-
     def query(self, filters: list[dict]) -> list[dict]:
         """Return events matching any of the given filters (OR logic)."""
         matched_ids: set[str] = set()
         matched: list[dict] = []
-        has_tag_filters = any(
-            key.startswith("#") and len(key) == 2 and key[1].isalpha()
-            for f in filters for key in f
-        )
         for f in filters:
             sql, params = self._build_filter_query(f)
             rows = self._conn.execute(sql, params).fetchall()
-            hits = [self._row_to_event(r) for r in rows]
-            if has_tag_filters:
-                hits = [e for e in hits if self._matches_tag_filters(e, f)]
-            for e in hits:
-                if e["id"] not in matched_ids:
-                    matched_ids.add(e["id"])
-                    matched.append(e)
+            for r in rows:
+                event = self._row_to_event(r)
+                if event["id"] not in matched_ids:
+                    matched_ids.add(event["id"])
+                    matched.append(event)
         return matched
 
     def close(self) -> None:
