@@ -187,6 +187,14 @@ change. For the full history, see the individual iteration docs in `iterations/`
 - **Relay entry point: `uv run python -m relay`.** Hardcoded to
   `localhost:9700`. No CLI argument parsing — no test demands it.
 
+- **Prometheus metrics on port 9701.** `prometheus_client`'s built-in
+  HTTP server runs alongside the relay. Metrics live in
+  `relay/metrics.py` and are incremented in `EventStorage`, not in
+  the server — storage operations own their own instrumentation.
+  `EVENTS_STORED` counter tracks net new events (replacements and
+  discards don't increment). Counter increments happen after the
+  database commit succeeds.
+
 - **Manual integration testing with `nak`.** Automated `nak` tests would
   add complexity without a test demanding it. Port 9700 by convention.
 

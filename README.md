@@ -41,7 +41,23 @@ uv run pytest -v
 uv run python -m relay
 ```
 
-This starts the relay on `ws://localhost:9700`.
+This starts the relay on `ws://localhost:9700` and exposes Prometheus
+metrics at `http://localhost:9701/metrics`.
+
+## Metrics
+
+The relay exposes Prometheus metrics on port 9701. To scrape them, add
+a job to your `prometheus.yml`:
+
+```yaml
+scrape_configs:
+  - job_name: nostr-relay
+    scrape_interval: 5s
+    static_configs:
+      - targets: ['localhost:9701']
+```
+
+Then query metrics in the Prometheus UI at `http://localhost:9090`.
 
 ## Using the client
 
