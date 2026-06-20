@@ -5,18 +5,22 @@
 ## What changed
 
 Added `prometheus_client` as a runtime dependency and created
-`relay/metrics.py` with an `EVENTS_STORED` counter. The relay's
+`relay/metrics.py` with an `EVENTS_WRITTEN` counter. The relay's
 `__main__.py` starts a Prometheus HTTP server on port 9701 alongside
 the WebSocket relay on port 9700.
 
-The counter is incremented in `EventStorage` (not in the server):
+The counter tracks write operations and is incremented in
+`EventStorage` (not in the server):
 - `add` — increments after commit.
-- `store_replaceable` / `store_addressable` — increments only when
-  there is no existing event (net new), and only after commit.
+- `store_replaceable` / `store_addressable` — increments after commit
+  for every successful write, including replacements. Does not
+  increment when an event is discarded (older than existing).
 - Ephemeral events don't touch storage, so the counter is unaffected.
 
-Six tests verify the counter tracks the actual database state across
-all event kind paths.
+Eight tests verify the counter across all event kind paths.
+
+The relay entry point now accepts `--port` (default 9700) and `--db`
+(default `:memory:`) via argparse.
 
 ## Why
 
@@ -36,13 +40,19 @@ earlier decision to use it for observability.
   counter stays accurate. The metric reflects persisted state, not
   attempted operations.
 
-- **Net new events only.** Replaceable and addressable replacements
-  (delete old + insert new) don't increment — the event count didn't
-  grow. Discarded events (older than existing) also don't increment.
+- **Counter tracks write operations, not net state.** Originally
+  named `EVENTS_STORED`, the counter was renamed to `EVENTS_WRITTEN`
+  because replaceable/addressable replacements are write operations
+  and should be counted. Only discards (nothing written) and ephemeral
+  events don't increment. Use `rate()` in PromQL for throughput.
 
 - **Separate HTTP port for metrics (9701).** The relay's main port
   is WebSocket-only. `prometheus_client.start_http_server` runs a
   simple WSGI server on a different port. No routing complexity.
+
+- **`METRICS.md` for metric documentation.** Each metric is listed
+  with its type, description, and behavior. Design principles for
+  adding future metrics are documented there.
 
 ## Next step
 

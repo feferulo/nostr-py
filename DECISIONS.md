@@ -191,9 +191,7 @@ change. For the full history, see the individual iteration docs in `iterations/`
   HTTP server runs alongside the relay. Metrics live in
   `relay/metrics.py` and are incremented in `EventStorage`, not in
   the server — storage operations own their own instrumentation.
-  `EVENTS_STORED` counter tracks net new events (replacements and
-  discards don't increment). Counter increments happen after the
-  database commit succeeds.
+  See [METRICS.md](METRICS.md) for the full list of metrics.
 
 - **Manual integration testing with `nak`.** Automated `nak` tests would
   add complexity without a test demanding it. Port 9700 by convention.

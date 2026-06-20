@@ -60,6 +60,7 @@ scrape_configs:
 ```
 
 Then query metrics in the Prometheus UI at `http://localhost:9090`.
+See [METRICS.md](METRICS.md) for the full list of available metrics.
 
 ## Using the client
 
