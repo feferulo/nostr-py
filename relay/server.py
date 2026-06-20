@@ -1,14 +1,17 @@
 import json
+import logging
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import websockets
 
-import time
-
 from relay.event import KindType, ValidationError, kind_type, matches_filter, validate_event, validate_filter
 from relay.metrics import EVENT_PROCESSING_TIME
 from relay.storage import EventStorage
+
+
+logger = logging.getLogger(__name__)
 
 
 class RelayServer:
@@ -132,6 +135,10 @@ class RelayServer:
                 else:
                     await websocket.send(json.dumps(
                         ["NOTICE", f"error: unknown message type '{message[0]}'"]))
+        except websockets.exceptions.ConnectionClosedError as e:
+            logger.debug("connection closed (%s): %s", websocket.remote_address, e)
+        except Exception:
+            logger.exception("connection handler error (%s)", websocket.remote_address)
         finally:
             del self._subscriptions[websocket]
 
