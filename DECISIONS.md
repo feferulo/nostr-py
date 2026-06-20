@@ -189,9 +189,7 @@ change. For the full history, see the individual iteration docs in `iterations/`
 
 - **Prometheus metrics on port 9701.** `prometheus_client`'s built-in
   HTTP server runs alongside the relay. Metrics live in
-  `relay/metrics.py` and are incremented in `EventStorage`, not in
-  the server — storage operations own their own instrumentation.
-  See [METRICS.md](METRICS.md) for the full list of metrics.
+  `relay/metrics.py`. See [METRICS.md](METRICS.md) for the full list.
 
 - **Manual integration testing with `nak`.** Automated `nak` tests would
   add complexity without a test demanding it. Port 9700 by convention.

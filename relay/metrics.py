@@ -1,8 +1,8 @@
 """Prometheus metrics for the relay."""
 
-from prometheus_client import Counter
+from prometheus_client import Histogram
 
-EVENTS_WRITTEN = Counter(
-    "relay_events_written_total",
-    "Total event write operations committed to storage",
+EVENT_PROCESSING_TIME = Histogram(
+    "relay_event_processing_seconds",
+    "Time to process an EVENT message end-to-end",
 )

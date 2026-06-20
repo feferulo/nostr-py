@@ -4,7 +4,6 @@ import json
 import sqlite3
 from pathlib import Path
 
-from relay.metrics import EVENTS_WRITTEN
 
 
 
@@ -69,7 +68,6 @@ class EventStorage:
     def add(self, event: dict) -> None:
         self._insert(event)
         self._conn.commit()
-        EVENTS_WRITTEN.inc()
 
     def store_replaceable(self, event: dict) -> None:
         """Store a replaceable event, keeping only the latest per pubkey+kind.
@@ -88,7 +86,6 @@ class EventStorage:
             self._conn.execute("DELETE FROM events WHERE id = ?", (old_id,))
         self._insert(event)
         self._conn.commit()
-        EVENTS_WRITTEN.inc()
 
     def store_addressable(self, event: dict) -> None:
         """Store an addressable event, keeping only the latest per pubkey+kind+d tag.
@@ -119,7 +116,6 @@ class EventStorage:
                 (event["id"],),
             )
         self._conn.commit()
-        EVENTS_WRITTEN.inc()
 
     def _row_to_event(self, row: tuple) -> dict:
         return {

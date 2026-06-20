@@ -4,7 +4,10 @@ from pathlib import Path
 
 import websockets
 
+import time
+
 from relay.event import KindType, ValidationError, kind_type, matches_filter, validate_event, validate_filter
+from relay.metrics import EVENT_PROCESSING_TIME
 from relay.storage import EventStorage
 
 
@@ -66,6 +69,7 @@ class RelayServer:
                         ["NOTICE", "error: message must be a JSON array with at least 2 elements"]))
                     continue
                 if message[0] == "EVENT":
+                    start = time.monotonic()
                     event = message[1]
                     if "id" not in event:
                         await websocket.send(json.dumps(
@@ -76,11 +80,13 @@ class RelayServer:
                     except ValidationError as e:
                         await websocket.send(json.dumps(
                             ["OK", event["id"], False, str(e)]))
+                        EVENT_PROCESSING_TIME.observe(time.monotonic() - start)
                         continue
                     if kind_type(event["kind"]) == KindType.UNDEFINED:
                         await websocket.send(json.dumps(
                             ["OK", event["id"], False,
                              "invalid: unsupported event kind"]))
+                        EVENT_PROCESSING_TIME.observe(time.monotonic() - start)
                         continue
                     if self._storage.has(event["id"]):
                         await websocket.send(json.dumps(
@@ -97,6 +103,7 @@ class RelayServer:
                                 self._storage.add(event)
                         await websocket.send(json.dumps(["OK", event["id"], True, ""]))
                         await self._notify_subscribers(event)
+                    EVENT_PROCESSING_TIME.observe(time.monotonic() - start)
                 elif message[0] == "REQ":
                     if len(message) < 3:
                         await websocket.send(json.dumps(
