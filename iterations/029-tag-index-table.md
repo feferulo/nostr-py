@@ -42,14 +42,10 @@ expects.
   single-letter keys are expected to be indexed. Multi-letter tag names
   are stored in the JSON blob but not in `event_tags`.
 
-- **`_delete_event` helper.** Replaceable and addressable event
-  replacement now goes through a single method that deletes from both
-  `event_tags` and `events`, keeping the cleanup in one place.
-
-- **No foreign key enforcement at the SQLite level.** SQLite requires
-  `PRAGMA foreign_keys = ON` per connection for FK enforcement. We use
-  `REFERENCES` as documentation but rely on explicit deletes via
-  `_delete_event`. Adding the pragma is a future option if needed.
+- **`ON DELETE CASCADE` for tag cleanup.** `PRAGMA foreign_keys=ON` is
+  enabled and the `event_tags` FK uses `ON DELETE CASCADE`. Deleting an
+  event automatically removes its tag rows, so no explicit two-table
+  delete logic is needed. The database enforces the invariant.
 
 - **`d_tag` column removed.** The `event_tags` table made it redundant.
   `store_addressable` queries `event_tags` for the `d` tag value.

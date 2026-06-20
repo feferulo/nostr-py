@@ -12,6 +12,7 @@ class EventStorage:
     def __init__(self, db_path: Path | str = ":memory:"):
         self._conn = sqlite3.connect(db_path)
         self._conn.execute("PRAGMA journal_mode=WAL")
+        self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.execute("""
             CREATE TABLE IF NOT EXISTS events (
                 id TEXT PRIMARY KEY,
@@ -25,7 +26,7 @@ class EventStorage:
         """)
         self._conn.execute("""
             CREATE TABLE IF NOT EXISTS event_tags (
-                event_id TEXT NOT NULL REFERENCES events(id),
+                event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
                 tag_name TEXT NOT NULL,
                 tag_value TEXT NOT NULL
             )
@@ -64,10 +65,6 @@ class EventStorage:
                 )
         self._conn.commit()
 
-    def _delete_event(self, event_id: str) -> None:
-        self._conn.execute("DELETE FROM event_tags WHERE event_id = ?", (event_id,))
-        self._conn.execute("DELETE FROM events WHERE id = ?", (event_id,))
-
     def store_replaceable(self, event: dict) -> None:
         """Store a replaceable event, keeping only the latest per pubkey+kind.
 
@@ -82,7 +79,7 @@ class EventStorage:
             old_id, old_ts = existing
             if (event["created_at"], old_id) <= (old_ts, event["id"]):
                 return
-            self._delete_event(old_id)
+            self._conn.execute("DELETE FROM events WHERE id = ?", (old_id,))
         self.add(event)
 
     def store_addressable(self, event: dict) -> None:
@@ -106,7 +103,7 @@ class EventStorage:
             old_id, old_ts = existing
             if (event["created_at"], old_id) <= (old_ts, event["id"]):
                 return
-            self._delete_event(old_id)
+            self._conn.execute("DELETE FROM events WHERE id = ?", (old_id,))
         self.add(event)
         if not d_tag_values:
             self._conn.execute(

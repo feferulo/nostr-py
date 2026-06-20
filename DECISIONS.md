@@ -55,7 +55,9 @@ change. For the full history, see the individual iteration docs in `iterations/`
   `(tag_name, tag_value)`. NIP-01 specifies that "all single-letter key
   tags are expected to be indexed by relays." Tag filters use a
   subquery against this table. The JSON `tags` column is kept for
-  reconstructing the full event on read.
+  reconstructing the full event on read. Foreign key with `ON DELETE
+  CASCADE` ensures tag rows are cleaned up automatically when an event
+  is deleted.
 
 ## Event kind policies
 
