@@ -24,7 +24,7 @@ uv sync
 ## Running tests
 
 ```bash
-uv run pytest tests/ -v
+uv run pytest -v
 ```
 
 ## Starting the relay
@@ -71,6 +71,13 @@ nak req -k 1 --limit 5 ws://localhost:9700
 - **CLOSE**: terminates subscriptions.
 - **NOTICE**: responds to malformed messages (invalid JSON, unknown types) without dropping the connection.
 - **Duplicate detection**: duplicate events get `["OK", id, true, "duplicate: ..."]` and are not re-stored or re-broadcast.
+- **Event kind policies**: regular, replaceable (keeps latest per pubkey+kind), ephemeral (broadcast only, not stored), and addressable (keeps latest per pubkey+kind+d tag). Undefined kinds are rejected.
+- **SQL-based query filtering**: all filter fields resolve in SQL, including tag filters via an indexed `event_tags` table. No Python-side filtering for stored event queries.
+- **Atomic storage operations**: replaceable and addressable event replacement (delete old + insert new) happens within a single transaction.
+
+## Architecture
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for a description of how the packages and modules fit together.
 
 ## Project conventions
 
