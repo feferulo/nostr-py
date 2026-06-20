@@ -93,7 +93,7 @@ Both `relay` and `client` are declared as installable packages in
 ## 7. Running tests
 
 ```
-uv run pytest tests/ -v
+uv run pytest -v
 ```
 
 `pytest-asyncio` is configured in `auto` mode (see `pytest.ini`), so async
