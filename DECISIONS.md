@@ -41,10 +41,16 @@ change. For the full history, see the individual iteration docs in `iterations/`
   (defaults to `:memory:` for tests). WAL mode is enabled for concurrent
   read performance.
 
-- **Query filtering still in Python.** `EventStorage.query()` loads all
-  rows and applies `matches_filter` in Python. This keeps the filter
-  logic in one place and avoids duplicating it in SQL. If stress tests
-  reveal this as a bottleneck, filtering can move to SQL queries.
+- **Query filtering in SQL; broadcast filtering in Python.**
+  `EventStorage.query()` builds SQL WHERE clauses for `ids`, `authors`,
+  `kinds`, `since`, `until`, and `limit`. Tag filters (`#<letter>`) are
+  still applied in Python because tags are stored as JSON blobs — a tag
+  index table would be a separate iteration. Real-time broadcast
+  (`_notify_subscribers`) uses `matches_filter` in Python, since those
+  events are already in memory and haven't been stored yet. The two
+  filtering paths must produce identical results; the existing test suite
+  exercises both paths (stored queries and real-time push) and will catch
+  divergence.
 
 ## Event kind policies
 

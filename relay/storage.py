@@ -4,7 +4,6 @@ import json
 import sqlite3
 from pathlib import Path
 
-from relay.event import matches_filter
 
 
 class EventStorage:
@@ -99,20 +98,66 @@ class EventStorage:
             "sig": row[6],
         }
 
+    @staticmethod
+    def _build_filter_query(f: dict) -> tuple[str, list]:
+        """Build a WHERE clause and params for a single NIP-01 filter."""
+        clauses: list[str] = []
+        params: list = []
+
+        if "ids" in f:
+            placeholders = ",".join("?" for _ in f["ids"])
+            clauses.append(f"id IN ({placeholders})")
+            params.extend(f["ids"])
+        if "authors" in f:
+            placeholders = ",".join("?" for _ in f["authors"])
+            clauses.append(f"pubkey IN ({placeholders})")
+            params.extend(f["authors"])
+        if "kinds" in f:
+            placeholders = ",".join("?" for _ in f["kinds"])
+            clauses.append(f"kind IN ({placeholders})")
+            params.extend(f["kinds"])
+        if "since" in f:
+            clauses.append("created_at >= ?")
+            params.append(f["since"])
+        if "until" in f:
+            clauses.append("created_at <= ?")
+            params.append(f["until"])
+
+        where = " AND ".join(clauses) if clauses else "1"
+        sql = f"SELECT id, pubkey, created_at, kind, tags, content, sig FROM events WHERE {where}"
+        sql += " ORDER BY created_at DESC, id ASC"
+        if "limit" in f:
+            sql += " LIMIT ?"
+            params.append(f["limit"])
+        return sql, params
+
+    @staticmethod
+    def _matches_tag_filters(event: dict, f: dict) -> bool:
+        for key, values in f.items():
+            if key.startswith("#") and len(key) == 2 and key[1].isalpha():
+                tag_letter = key[1]
+                event_tag_values = {
+                    tag[1] for tag in event["tags"]
+                    if len(tag) >= 2 and tag[0] == tag_letter
+                }
+                if not event_tag_values.intersection(values):
+                    return False
+        return True
+
     def query(self, filters: list[dict]) -> list[dict]:
         """Return events matching any of the given filters (OR logic)."""
-        rows = self._conn.execute(
-            "SELECT id, pubkey, created_at, kind, tags, content, sig FROM events"
-        ).fetchall()
-        all_events = [self._row_to_event(r) for r in rows]
-
         matched_ids: set[str] = set()
         matched: list[dict] = []
+        has_tag_filters = any(
+            key.startswith("#") and len(key) == 2 and key[1].isalpha()
+            for f in filters for key in f
+        )
         for f in filters:
-            hits = [e for e in all_events if matches_filter(e, f)]
-            hits.sort(key=lambda e: (-e["created_at"], e["id"]))
-            if "limit" in f:
-                hits = hits[: f["limit"]]
+            sql, params = self._build_filter_query(f)
+            rows = self._conn.execute(sql, params).fetchall()
+            hits = [self._row_to_event(r) for r in rows]
+            if has_tag_filters:
+                hits = [e for e in hits if self._matches_tag_filters(e, f)]
             for e in hits:
                 if e["id"] not in matched_ids:
                     matched_ids.add(e["id"])
