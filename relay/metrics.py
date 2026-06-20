@@ -2,7 +2,7 @@
 
 from prometheus_client import Counter
 
-EVENTS_STORED = Counter(
-    "relay_events_stored_total",
-    "Total events persisted to storage",
+EVENTS_WRITTEN = Counter(
+    "relay_events_written_total",
+    "Total event write operations committed to storage",
 )
