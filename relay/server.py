@@ -7,7 +7,7 @@ from pathlib import Path
 import websockets
 
 from relay.event import KindType, ValidationError, kind_type, matches_filter, validate_event, validate_filter
-from relay.metrics import EVENT_PROCESSING_TIME, QUERY_TIME
+from relay.metrics import EVENT_PROCESSING_TIME, QUERY_TIME, REQ_TIME
 from relay.storage import EventStorage
 
 
@@ -112,6 +112,7 @@ class RelayServer:
                         await websocket.send(json.dumps(
                             ["NOTICE", "error: REQ requires a subscription id and at least one filter"]))
                         continue
+                    req_start = time.monotonic()
                     sub_id = message[1]
                     try:
                         if not sub_id or len(sub_id) > 64:
@@ -131,6 +132,7 @@ class RelayServer:
                     for event in matched:
                         await websocket.send(json.dumps(["EVENT", sub_id, event]))
                     await websocket.send(json.dumps(["EOSE", sub_id]))
+                    REQ_TIME.observe(time.monotonic() - req_start)
                 elif message[0] == "CLOSE":
                     sub_id = message[1]
                     self._subscriptions[websocket].pop(sub_id, None)

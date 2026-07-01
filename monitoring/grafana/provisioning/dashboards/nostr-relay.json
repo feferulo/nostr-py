@@ -68,8 +68,8 @@
     {
       "id": 4,
       "type": "timeseries",
-      "title": "Query latency",
-      "description": "p50/p99 of relay_query_seconds - storage.query() only, not filter validation or response sending",
+      "title": "Query latency: storage query vs. full REQ",
+      "description": "relay_query_seconds (storage.query() only) vs. relay_req_seconds (receipt to EOSE, including serialization and sending). A stable gap between the two means time is going into sending events over the WebSocket, not the SQL query.",
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
@@ -78,13 +78,25 @@
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "expr": "histogram_quantile(0.5, rate(relay_query_seconds_bucket[1m]))",
-          "legendFormat": "p50"
+          "legendFormat": "query p50"
         },
         {
           "refId": "B",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "expr": "histogram_quantile(0.99, rate(relay_query_seconds_bucket[1m]))",
-          "legendFormat": "p99"
+          "legendFormat": "query p99"
+        },
+        {
+          "refId": "C",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "histogram_quantile(0.5, rate(relay_req_seconds_bucket[1m]))",
+          "legendFormat": "req p50"
+        },
+        {
+          "refId": "D",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "histogram_quantile(0.99, rate(relay_req_seconds_bucket[1m]))",
+          "legendFormat": "req p99"
         }
       ]
     }

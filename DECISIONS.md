@@ -198,6 +198,15 @@ change. For the full history, see the individual iteration docs in `iterations/`
   latency without guessing at boundaries. Invalid REQs (rejected before
   reaching storage) are not observed by `relay_query_seconds`.
 
+- **`relay_req_seconds` added alongside `relay_query_seconds`, not instead
+  of it.** `relay_query_seconds` alone made the DB query look fast without
+  showing why clients still saw much higher latency — that gap was only
+  visible by comparing against a stress script's own client-side numbers,
+  outside Prometheus entirely. `relay_req_seconds` times the full REQ path
+  (receipt to EOSE, i.e. validation + query + sending every matched event),
+  so plotting both on one Grafana panel makes the query-vs-send split
+  visible directly, without needing to cross-reference external tooling.
+
 - **`py-spy` for profiling, not runtime instrumentation.** Added as a dev
   dependency so stress runs can be profiled without modifying application
   code. It is never imported by the relay itself.

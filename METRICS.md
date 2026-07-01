@@ -10,6 +10,7 @@ The relay exposes Prometheus metrics on port 9701 via
 |------|------|-------------|
 | `relay_event_processing_seconds` | Histogram | Time to process an EVENT message end-to-end, from message receipt to OK/NOTICE response. Observed on all paths: successful, rejected, and duplicate. |
 | `relay_query_seconds` | Histogram | Time to execute the storage query for a REQ message. Measures only the database query, not filter validation or response sending. |
+| `relay_req_seconds` | Histogram | Time to process a REQ message end-to-end, from message receipt to EOSE sent. Includes filter validation, the storage query, and sending every matched event over the WebSocket. The gap between this and `relay_query_seconds` isolates serialization/send cost from query cost. |
 
 ## PromQL queries for stress testing
 
@@ -53,6 +54,18 @@ p99 query time (cumulative):
 
 ```promql
 histogram_quantile(0.99, relay_query_seconds_bucket)
+```
+
+### Isolating query cost vs. send cost
+
+Plot p50 of `relay_query_seconds` against p50 of `relay_req_seconds` on the
+same panel. A large, stable gap between the two means time is going into
+serializing and sending matched events over the WebSocket, not the SQL
+query itself:
+
+```promql
+histogram_quantile(0.5, rate(relay_query_seconds_bucket[1m]))
+histogram_quantile(0.5, rate(relay_req_seconds_bucket[1m]))
 ```
 
 ### Notes

@@ -11,3 +11,8 @@ QUERY_TIME = Histogram(
     "relay_query_seconds",
     "Time to execute a REQ query against storage",
 )
+
+REQ_TIME = Histogram(
+    "relay_req_seconds",
+    "Time to process a REQ message end-to-end, from message receipt to EOSE sent",
+)
