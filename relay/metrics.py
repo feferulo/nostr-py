@@ -6,3 +6,8 @@ EVENT_PROCESSING_TIME = Histogram(
     "relay_event_processing_seconds",
     "Time to process an EVENT message end-to-end",
 )
+
+QUERY_TIME = Histogram(
+    "relay_query_seconds",
+    "Time to execute a REQ query against storage",
+)

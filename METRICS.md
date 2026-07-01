@@ -9,6 +9,7 @@ The relay exposes Prometheus metrics on port 9701 via
 | Name | Type | Description |
 |------|------|-------------|
 | `relay_event_processing_seconds` | Histogram | Time to process an EVENT message end-to-end, from message receipt to OK/NOTICE response. Observed on all paths: successful, rejected, and duplicate. |
+| `relay_query_seconds` | Histogram | Time to execute the storage query for a REQ message. Measures only the database query, not filter validation or response sending. |
 
 ## PromQL queries for stress testing
 
@@ -40,6 +41,20 @@ Average processing time:
 relay_event_processing_seconds_sum / relay_event_processing_seconds_count
 ```
 
+### Query latency
+
+Average query time:
+
+```promql
+relay_query_seconds_sum / relay_query_seconds_count
+```
+
+p99 query time (cumulative):
+
+```promql
+histogram_quantile(0.99, relay_query_seconds_bucket)
+```
+
 ### Notes
 
 - The `rate()` queries require sustained traffic to produce data.
@@ -49,6 +64,33 @@ relay_event_processing_seconds_sum / relay_event_processing_seconds_count
 - The non-rate `histogram_quantile` and average queries work anytime
   but reflect all events since the relay started, not just the
   current load.
+
+## CPU profiling with py-spy
+
+[`py-spy`](https://github.com/benfred/py-spy) is included as a dev dependency
+for sampling profiling during stress runs. It produces flamegraph SVGs without
+modifying the relay code.
+
+Launch the relay under py-spy and run a stress script against it:
+
+```bash
+# Terminal 1 — relay under py-spy (records for 30s then exits)
+uv run py-spy record -o profile.svg -d 30 -- .venv/bin/python3 -m relay --db relay.db
+
+# Terminal 2 — drive load while py-spy is sampling
+uv run python stress/write_throughput.py --count 500 --connections 4
+```
+
+Open `profile.svg` in a browser when done. Useful flags:
+
+- `-d <seconds>` — stop after this many seconds (default: unlimited)
+- `-r 200` — sample 200 times/sec instead of the default 100
+- `-f speedscope` — output for [speedscope.app](https://www.speedscope.app) (interactive)
+- `--gil` — only sample threads holding the GIL (isolates CPU-bound Python from I/O wait)
+
+> **Note:** On Linux, `ptrace_scope=1` prevents attaching to an already-running
+> process. Always launch the relay via py-spy using `--` rather than attaching
+> by PID.
 
 ## Design principles
 

@@ -7,7 +7,7 @@ from pathlib import Path
 import websockets
 
 from relay.event import KindType, ValidationError, kind_type, matches_filter, validate_event, validate_filter
-from relay.metrics import EVENT_PROCESSING_TIME
+from relay.metrics import EVENT_PROCESSING_TIME, QUERY_TIME
 from relay.storage import EventStorage
 
 
@@ -125,7 +125,9 @@ class RelayServer:
                             ["CLOSED", sub_id, str(e)]))
                         continue
                     self._subscriptions[websocket][sub_id] = filters
+                    query_start = time.monotonic()
                     matched = self._storage.query(filters)
+                    QUERY_TIME.observe(time.monotonic() - query_start)
                     for event in matched:
                         await websocket.send(json.dumps(["EVENT", sub_id, event]))
                     await websocket.send(json.dumps(["EOSE", sub_id]))

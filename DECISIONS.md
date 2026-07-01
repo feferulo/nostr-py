@@ -191,6 +191,17 @@ change. For the full history, see the individual iteration docs in `iterations/`
   HTTP server runs alongside the relay. Metrics live in
   `relay/metrics.py`. See [METRICS.md](METRICS.md) for the full list.
 
+- **Each metric is scoped to one layer.** `relay_event_processing_seconds`
+  times the full EVENT path in the server; `relay_query_seconds` times only
+  `storage.query()` inside the REQ path. Scoping each metric to a single
+  layer makes it possible to distinguish server-side overhead from storage
+  latency without guessing at boundaries. Invalid REQs (rejected before
+  reaching storage) are not observed by `relay_query_seconds`.
+
+- **`py-spy` for profiling, not runtime instrumentation.** Added as a dev
+  dependency so stress runs can be profiled without modifying application
+  code. It is never imported by the relay itself.
+
 - **Manual integration testing with `nak`.** Automated `nak` tests would
   add complexity without a test demanding it. Port 9700 by convention.
 
