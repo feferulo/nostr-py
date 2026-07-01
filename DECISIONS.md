@@ -208,3 +208,18 @@ change. For the full history, see the individual iteration docs in `iterations/`
 - **Iteration documentation in `iterations/`.** Each well-rounded iteration
   gets a doc file (named after the commit message) that ships as part of
   the commit. It references the previous commit hash for traceability.
+
+- **Prometheus + Grafana via `docker-compose.yml`, relay stays on the
+  host.** The relay isn't containerized — only the monitoring stack is.
+  Prometheus reaches the host-run relay through
+  `host.docker.internal:9701` (via `extra_hosts: host-gateway`, required
+  on Linux where that hostname isn't defined by default).
+
+- **Grafana's Prometheus datasource is auto-provisioned, with a pinned
+  `uid: prometheus`.** A datasource config under
+  `monitoring/grafana/provisioning/datasources/` is mounted into the
+  container so the Prometheus datasource exists on first boot, with no
+  manual UI setup after `docker compose up`. The uid is pinned rather
+  than left to auto-generate because a provisioned dashboard
+  (`monitoring/grafana/provisioning/dashboards/`) references it by uid;
+  a random uid broke on container recreation ("data source not found").

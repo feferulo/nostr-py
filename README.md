@@ -48,18 +48,16 @@ persist events to a file instead of in-memory storage.
 
 ## Metrics
 
-The relay exposes Prometheus metrics on port 9701. To scrape them, add
-a job to your `prometheus.yml`:
+The relay exposes Prometheus metrics on port 9701. A Prometheus + Grafana
+stack is provided via Docker Compose:
 
-```yaml
-scrape_configs:
-  - job_name: nostr-relay
-    scrape_interval: 5s
-    static_configs:
-      - targets: ['localhost:9701']
+```bash
+docker compose up -d
 ```
 
-Then query metrics in the Prometheus UI at `http://localhost:9090`.
+Prometheus (`http://localhost:9090`) is pre-configured to scrape the
+host-run relay, and Grafana (`http://localhost:3000`, `admin`/`admin`)
+comes up with the Prometheus datasource already provisioned.
 See [METRICS.md](METRICS.md) for the full list of available metrics.
 
 ## Using the client

@@ -109,5 +109,19 @@ With the relay running:
 curl http://localhost:9701/metrics
 ```
 
-Or query via Prometheus at `http://localhost:9090` after configuring
-the scrape target (see [README.md](README.md#metrics)).
+Or bring up Prometheus and Grafana together:
+
+```bash
+docker compose up -d
+```
+
+- Prometheus UI: `http://localhost:9090` — already scraping the relay
+  (see `monitoring/prometheus.yml`).
+- Grafana: `http://localhost:3000` (`admin`/`admin`) — the Prometheus
+  datasource and a starter dashboard ("Nostr Relay - Stress Testing")
+  are auto-provisioned, with panels for event write throughput, event
+  processing latency (p50/p99), query throughput, and query latency
+  (p50/p99).
+
+The relay runs on the host, not in a container. Prometheus reaches it
+via `host.docker.internal:9701`.
