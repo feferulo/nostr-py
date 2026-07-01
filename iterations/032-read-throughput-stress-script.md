@@ -59,3 +59,24 @@ the read path.
 
 Set up Grafana + Prometheus for live metric visualization during stress runs,
 then evaluate the pre-serialized storage optimization.
+
+## Correction (per iteration 035)
+
+Two things stated above turned out to be wrong once examined more closely:
+
+- **"Filter by author... exercises the SQL WHERE clause rather than a full
+  table scan"** — false. `EXPLAIN QUERY PLAN` (iteration 035) showed
+  `authors` filtering does a full `SCAN events`; there's no index on
+  `pubkey`. It's `#e`/`#p` tag filtering that hits an index, because NIP-01
+  requires indexing single-letter tags, not `authors`.
+
+- **The pre-serialized storage optimization's urgency** — the ~40%
+  WebSocket-frame-sending cost above was measured returning 200 events per
+  query (`--limit 200`). Re-measured with a realistic 50-event result set
+  (iteration 035's `--matches` option, modeling "replies to one post"
+  rather than "everything"), the query-vs-full-REQ latency gap shrank to
+  single-digit-to-low-double-digit milliseconds (p50 2.5ms query / 6.8ms
+  req, p99 5.0ms / 17.2ms) — not the dominant cost it appeared to be. The
+  200-event scenario isn't representative of NIP-01's expected tag-query
+  usage, so this optimization is deprioritized, not the next step, unless
+  a concrete case for large-result-set queries emerges.

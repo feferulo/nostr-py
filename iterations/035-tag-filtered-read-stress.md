@@ -84,6 +84,13 @@ for when match count stays small.
 ## Next step
 
 None planned on the indexing front — this investigation is closed by
-decision, not by further optimization. Return to evaluating the
-pre-serialized storage optimization identified in iteration 032
-(skip per-event `json.dumps()` on the read path).
+decision, not by further optimization.
+
+A follow-up check on the pre-serialized storage optimization identified
+in iteration 032 (skip per-event `json.dumps()` on the read path): that
+finding was based on a `--limit 200` scenario. Re-measured here with a
+realistic 50-event result set, the query-vs-full-REQ latency gap shrank
+from hundreds of milliseconds to single digits (p50 2.5ms query / 6.8ms
+req). See the correction appended to iteration 032 — that optimization is
+deprioritized for now, since it doesn't address a realistic NIP-01 tag
+query's bottleneck.
