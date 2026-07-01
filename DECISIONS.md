@@ -242,3 +242,14 @@ change. For the full history, see the individual iteration docs in `iterations/`
   than left to auto-generate because a provisioned dashboard
   (`monitoring/grafana/provisioning/dashboards/`) references it by uid;
   a random uid broke on container recreation ("data source not found").
+
+- **`combined_stress.py` runs writers, readers, and subscribers
+  concurrently** to surface event-loop contention that isolated
+  write/read scripts can't. Two conventions from it are worth keeping in
+  mind for future stress tooling: (1) event pools for long-running
+  workers must be unique and non-recycled, or the relay's duplicate
+  short-circuit silently turns a write-throughput measurement into a
+  duplicate-detection one; (2) any filter with an unbounded initial
+  snapshot (e.g. `{"kinds": [1]}`) must be scoped with `since` pinned to
+  run start, or its initial REQ will replay the relay's entire
+  accumulated test history and starve everything else on the event loop.
