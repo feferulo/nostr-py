@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import json
+import secrets
 import time
 
 import websockets
@@ -35,21 +36,31 @@ async def query_batch(url: str, count: int, filter_: dict) -> list[float]:
     return latencies
 
 
-async def run(url: str, seed_count: int, queries: int, connections: int, limit: int | None):
+async def run(url: str, seed_count: int, queries: int, connections: int, limit: int | None,
+              matches: int):
     sk = PrivateKey()
     print(f"Seeding {seed_count} events...")
-    events = [make_event(sk, content=f"seed {i}", kind=1) for i in range(seed_count)]
+
+    tag_value = secrets.token_hex(32)
+    events = [
+        make_event(sk, content=f"seed {i}", kind=1, tags=[["e", tag_value]])
+        for i in range(matches)
+    ]
+    events += [
+        make_event(sk, content=f"noise {i}", kind=1, tags=[["e", secrets.token_hex(32)]])
+        for i in range(seed_count - matches)
+    ]
+    filter_ = {"#e": [tag_value]}
     await seed(url, events)
 
-    filter_ = {"authors": [sk.public_key.format(compressed=True)[1:].hex()]}
     if limit is not None:
         filter_["limit"] = limit
 
     total = queries * connections
-    returning = min(seed_count, limit) if limit is not None else seed_count
+    returning = min(matches, limit) if limit is not None else matches
     print(
         f"Querying {url} ({connections} connection(s), {queries} queries each, "
-        f"~{returning} events per query)..."
+        f"~{returning} events per query, filtered by #e tag)..."
     )
 
     wall_start = time.monotonic()
@@ -86,10 +97,18 @@ def main():
     parser.add_argument("--seed", type=int, default=1000, help="Number of events to pre-populate")
     parser.add_argument("--queries", type=int, default=200, help="Number of queries per connection")
     parser.add_argument("--connections", type=int, default=4, help="Number of concurrent connections")
-    parser.add_argument("--limit", type=int, default=100, help="events returned per query (omit for all)")
+    parser.add_argument("--limit", type=int, default=None, help="events returned per query (omit for all)")
+    parser.add_argument(
+        "--matches", type=int, default=50,
+        help=(
+            "Number of seeded events that carry the target #e tag value "
+            "(the rest are noise events with their own distinct tag values), modeling a "
+            "realistic query like 'replies to this post' rather than 'every event I seeded'"
+        ),
+    )
     args = parser.parse_args()
 
-    asyncio.run(run(args.url, args.seed, args.queries, args.connections, args.limit))
+    asyncio.run(run(args.url, args.seed, args.queries, args.connections, args.limit, args.matches))
 
 
 if __name__ == "__main__":

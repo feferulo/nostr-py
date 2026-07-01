@@ -59,6 +59,16 @@ change. For the full history, see the individual iteration docs in `iterations/`
   CASCADE` ensures tag rows are cleaned up automatically when an event
   is deleted.
 
+- **Indexes are added only where NIP-01 requires them.** `pubkey`,
+  `kind`, and `created_at` have no indexes, so `authors`, `kinds`, and
+  `since`/`until` filters do a full `SCAN events` (confirmed via
+  `EXPLAIN QUERY PLAN`). NIP-01 says nothing about indexing these
+  fields — only single-letter tags. Rather than quietly adding
+  performance indexes the spec doesn't call for, this is left as-is and
+  measured: stress testing (iteration 035) treats the unindexed
+  `authors` path's performance as a real characteristic of a
+  spec-minimal relay, not a bug to patch.
+
 ## Event kind policies
 
 - **`KindType` enum and `kind_type()` live in `relay/event.py`.**
