@@ -9,6 +9,7 @@ import websockets
 from relay.event import KindType, ValidationError, kind_type, matches_filter, validate_event, validate_filter
 from relay.metrics import EVENT_PROCESSING_TIME, QUERY_TIME, REQ_TIME
 from relay.storage import EventStorage
+from relay.store_event import StoreEvent
 
 
 logger = logging.getLogger(__name__)
@@ -33,12 +34,13 @@ class RelayServer:
     """
 
     def __init__(self, host: str = "localhost", port: int = 0,
-                 db_path: Path | str = ":memory:"):
+                 db_path: Path | str = ":memory:", write_submitter=None):
         self.host = host
         self._requested_port = port
         self._server: websockets.Server | None = None
         self._storage = EventStorage(db_path)
         self._subscriptions: dict[websockets.ServerConnection, dict[str, list[dict]]] = {}
+        self._write_submitter = write_submitter or StoreEvent(self._storage)
 
     @property
     def port(self) -> int:
@@ -91,21 +93,17 @@ class RelayServer:
                              "invalid: unsupported event kind"]))
                         EVENT_PROCESSING_TIME.observe(time.monotonic() - start)
                         continue
-                    if self._storage.has(event["id"]):
-                        await websocket.send(json.dumps(
-                            ["OK", event["id"], True, "duplicate: already have this event"]))
-                    else:
-                        match kind_type(event["kind"]):
-                            case KindType.EPHEMERAL:
-                                pass
-                            case KindType.REPLACEABLE:
-                                self._storage.store_replaceable(event)
-                            case KindType.ADDRESSABLE:
-                                self._storage.store_addressable(event)
-                            case _:
-                                self._storage.add(event)
+                    if kind_type(event["kind"]) == KindType.EPHEMERAL:
+                        # Never stored per NIP-01, so there's no accept/reject
+                        # decision to defer to the write submitter.
                         await websocket.send(json.dumps(["OK", event["id"], True, ""]))
                         await self._notify_subscribers(event)
+                    else:
+                        result = await self._write_submitter.submit(event)
+                        await websocket.send(json.dumps(
+                            ["OK", event["id"], result["ok"], result["reason"]]))
+                        if result["stored"]:
+                            await self._notify_subscribers(event)
                     EVENT_PROCESSING_TIME.observe(time.monotonic() - start)
                 elif message[0] == "REQ":
                     if len(message) < 3:

@@ -102,6 +102,67 @@ change. For the full history, see the individual iteration docs in `iterations/`
   subscriptions) per event. Fine for the current scale; if stress tests
   reveal this as a bottleneck, we'll index by filter criteria.
 
+- **Non-ephemeral EVENT handling goes through an injectable
+  `write_submitter` port, not direct storage calls.** `RelayServer` no
+  longer decides accept/reject/store for itself — it calls
+  `write_submitter.submit(event) -> {"ok", "reason", "stored"}` and uses
+  `ok`/`reason` verbatim for the `OK` response. This is preparation for
+  horizontal scaling: a future multi-process deployment can inject a
+  Redis-backed `WriteQueue` (already built and tested in
+  `relay/write_queue.py`) so a single writer process owns storage while N
+  connection-handling processes submit to it, instead of every process
+  racing to write the same event to shared storage.
+
+- **`StoreEvent` (`relay/store_event.py`) is the canonical NIP-01 write
+  policy, not merely "the local-mode adapter."** It's the default
+  injected into `RelayServer`, reproducing today's exact single-process
+  storage behavior (so this whole port is a seam, not an observable
+  behavior change, for the single-process case) — but it's meant to be
+  reused, not reimplemented, when a real multi-process `Writer` gets
+  built later: that `Writer` should wrap this same `StoreEvent` instance
+  and expose it over `WriteQueue`, rather than duplicating its
+  has()-check/kind-dispatch/decide-`ok`-`reason` logic against the queue
+  directly. Keeping this logic in one place, reused via two different
+  transports (direct call vs. queue), avoids two independent
+  implementations of "what NIP-01 says to do with a kind" quietly
+  drifting apart over time. `StoreEvent` is tested directly and in
+  isolation from `RelayServer`/websockets in `tests/relay/test_store_event.py`
+  — `RelayServer`'s own tests (`tests/relay/test_write_submitter.py`)
+  only cover its delegation behavior (using the injected result,
+  notifying on `stored`, bypassing the submitter for ephemeral events),
+  using fakes rather than re-verifying `StoreEvent`'s policy.
+
+- **The write submitter only decides storage; `RelayServer` owns
+  delivery.** `submit()`'s `stored` field (distinct from `ok` — a
+  duplicate is `ok: true` but `stored: false`) tells `RelayServer`
+  whether to call `_notify_subscribers`; the submitter itself never
+  touches subscriptions. This was a correction from an earlier version
+  where `StoreEvent` called notify directly — that only worked by
+  accident in-process, since a real remote writer (consuming from
+  `WriteQueue`) has no way to reach into some *other* process's
+  locally-connected websockets. Keeping the submitter's contract to "just
+  the storage decision" means the same logic holds regardless of which
+  implementation is injected.
+
+- **`OK` is only sent after storage is confirmed, not right after
+  validation.** NIP-01 only says `OK` means "accepted by the relay"
+  (NIP-01.md:164) and doesn't define what that means once "the relay" is
+  a cluster of processes — it's silent, not prescriptive, here. `strfry`
+  (a well-regarded relay implementation) resolves this the same way:
+  "The relay never returns `OK` until an event has been confirmed as
+  committed to the DB." `submit()`'s blocking round trip (whether the
+  local, synchronous implementation or a future `WriteQueue`-mediated
+  one) is what makes this the natural behavior rather than something
+  requiring extra code to enforce.
+
+- **Ephemeral events bypass the write submitter entirely.** They're never
+  stored per NIP-01, so there's no accept/reject storage decision to
+  defer — routing them through the submitter would mean an unnecessary
+  `has()` check (always `False`, since nothing ever stores one to find)
+  and, in the multi-process case, a pointless round trip through the
+  single writer for something with no persistent state to serialize
+  access to.
+
 ## Subscriptions
 
 - **Tracked per connection as `{websocket: {sub_id: filters}}`.** Simple
@@ -253,3 +314,31 @@ change. For the full history, see the individual iteration docs in `iterations/`
   snapshot (e.g. `{"kinds": [1]}`) must be scoped with `since` pinned to
   run start, or its initial REQ will replay the relay's entire
   accumulated test history and starve everything else on the event loop.
+
+- **Redis added for horizontal scaling, via two separate mechanisms with
+  different durability needs — not one.** `relay/broadcaster.py`
+  (`RedisBroadcaster`) is Redis pub/sub for cross-process fanout:
+  fire-and-forget is fine there, since a subscriber missing a live push
+  is the same failure mode a single-process relay already has (they'd
+  just see it on their next `REQ`). `relay/write_queue.py` (`WriteQueue`)
+  is a Redis list (`RPUSH`/`BLPOP`), not pub/sub, for routing validated
+  events from connection-handling processes to the single writer process
+  that owns storage: losing a submitted write because pub/sub doesn't
+  queue messages for a disconnected consumer would be a real correctness
+  bug, not a cosmetic one. A list also guarantees exactly one consumer
+  gets each item (a pop removes it) and FIFO ordering — both required for
+  a single writer processing submissions safely.
+
+- **A single writer process owns storage; write-throughput is
+  deliberately not parallelized.** Both SQLite (WAL mode) and LMDB (used
+  by the `strfry` relay implementation) allow exactly one writer
+  transaction at a time — multiple processes attempting concurrent writes
+  to the same file would just serialize on that lock anyway, with only
+  contention overhead to show for it. `strfry`'s architecture centralizes
+  writes into one thread for this exact reason, and parallelizes what
+  actually benefits from it instead (signature verification, connection
+  I/O, subscription fanout matching) — our own stress testing (iterations
+  032, 036) found the same thing: SQLite query/write time was never the
+  bottleneck, serialization and connection handling were. `WriteQueue`
+  exists to let N connection-handling processes submit to that one writer
+  rather than each maintaining its own redundant, racy copy of storage.
