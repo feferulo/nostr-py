@@ -3,8 +3,17 @@
 import json
 import sqlite3
 from pathlib import Path
+from typing import Protocol
 
 
+class EventReader(Protocol):
+    """Read-only view of EventStorage. RelayServer's REQ handling only
+    ever needs query() — typing its storage reference this narrowly means
+    a static checker (mypy/pyright) flags any accidental call to a write
+    method (add/store_replaceable/store_addressable) from connection
+    handling, where writes should only ever go through write_submitter."""
+
+    def query(self, filters: list[dict]) -> list[dict]: ...
 
 
 class EventStorage:

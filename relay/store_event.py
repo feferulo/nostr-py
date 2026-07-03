@@ -6,8 +6,18 @@ future Writer process consuming from the queue) can use either
 interchangeably. A future Writer process should wrap this same class
 rather than reimplementing its policy against the queue directly."""
 
+from typing import Protocol
+
 from relay.event import KindType, kind_type
 from relay.storage import EventStorage
+
+
+class WriteSubmitter(Protocol):
+    """What RelayServer needs from whatever it's given for writes —
+    satisfied structurally by StoreEvent, WriteQueue, and test fakes
+    alike, with no shared base class required."""
+
+    async def submit(self, event: dict) -> dict: ...
 
 
 class StoreEvent:

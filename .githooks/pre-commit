@@ -1,0 +1,16 @@
+#!/bin/sh
+# Blocks commits that fail static type checking.
+#
+# This hook is version-controlled but not active by default — git hooks
+# are per-clone, not something a repo can activate on its own. Run this
+# once per clone to enable it:
+#   git config core.hooksPath .githooks
+
+echo "Running mypy..."
+uv run mypy relay/
+if [ $? -ne 0 ]; then
+    echo ""
+    echo "mypy failed — commit blocked. Fix the errors above, or bypass with"
+    echo "'git commit --no-verify' (not recommended)."
+    exit 1
+fi

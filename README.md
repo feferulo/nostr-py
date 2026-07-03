@@ -27,7 +27,13 @@ A from-scratch implementation of the [Nostr](https://github.com/nostr-protocol/n
 
 ```bash
 uv sync
+git config core.hooksPath .githooks
 ```
+
+The second command activates the pre-commit hook that runs `mypy` and
+blocks commits that fail type checking. It's per-clone, not automatic —
+git doesn't activate hooks from repo content on its own, so this is a
+one-time step for every clone (including this one).
 
 ## Running tests
 

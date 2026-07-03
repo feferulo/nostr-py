@@ -13,6 +13,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "coincurve>=21.0.0",
+    "mypy>=2.1.0",
     "py-spy>=0.4.2",
     "pytest>=9.1.0",
     "pytest-asyncio>=1.4.0",

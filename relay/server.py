@@ -8,8 +8,8 @@ import websockets
 
 from relay.event import KindType, ValidationError, kind_type, matches_filter, validate_event, validate_filter
 from relay.metrics import EVENT_PROCESSING_TIME, QUERY_TIME, REQ_TIME
-from relay.storage import EventStorage
-from relay.store_event import StoreEvent
+from relay.storage import EventReader, EventStorage
+from relay.store_event import StoreEvent, WriteSubmitter
 
 
 logger = logging.getLogger(__name__)
@@ -34,13 +34,15 @@ class RelayServer:
     """
 
     def __init__(self, host: str = "localhost", port: int = 0,
-                 db_path: Path | str = ":memory:", write_submitter=None):
+                 db_path: Path | str = ":memory:",
+                 write_submitter: WriteSubmitter | None = None):
         self.host = host
         self._requested_port = port
         self._server: websockets.Server | None = None
-        self._storage = EventStorage(db_path)
+        storage = EventStorage(db_path)
+        self._storage: EventReader = storage
         self._subscriptions: dict[websockets.ServerConnection, dict[str, list[dict]]] = {}
-        self._write_submitter = write_submitter or StoreEvent(self._storage)
+        self._write_submitter: WriteSubmitter = write_submitter or StoreEvent(storage)
 
     @property
     def port(self) -> int:

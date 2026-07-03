@@ -1,11 +1,23 @@
 import pytest
 
 from relay.server import RelayServer
+from relay.storage import EventStorage
+from relay.store_event import StoreEvent
 
 
 @pytest.fixture
 def db_path(tmp_path):
     return tmp_path / "relay.db"
+
+
+@pytest.fixture
+def storage():
+    return EventStorage(":memory:")
+
+
+@pytest.fixture
+def store_event(storage):
+    return StoreEvent(storage)
 
 
 @pytest.fixture

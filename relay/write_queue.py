@@ -27,7 +27,9 @@ class WriteQueue:
 
     async def receive(self) -> dict:
         """Called by the writer: block until the next submitted event."""
-        _, raw = await self._redis.blpop([self.QUEUE_KEY], timeout=0)
+        result = await self._redis.blpop([self.QUEUE_KEY], timeout=0)
+        assert result is not None  # timeout=0 blocks forever, so this always returns a value
+        _, raw = result
         return json.loads(raw)
 
     async def reply(self, event_id: str, result: dict) -> None:

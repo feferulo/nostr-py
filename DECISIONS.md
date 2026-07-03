@@ -69,6 +69,44 @@ change. For the full history, see the individual iteration docs in `iterations/`
   `authors` path's performance as a real characteristic of a
   spec-minimal relay, not a bug to patch.
 
+- **`EventReader` protocol (`relay/storage.py`) narrows what
+  `RelayServer` can do with storage for reads.** `RelayServer` only ever
+  calls `.query()` on its own storage reference (writes go through
+  `write_submitter`), so that reference is typed as `EventReader` — a
+  `typing.Protocol` exposing only `query()` — rather than the full
+  `EventStorage`. `EventStorage` needs no changes to satisfy it (Python
+  Protocols are structural, not nominal). This makes the "writes only
+  through write_submitter" invariant checkable by `mypy`/`pyright`
+  instead of only enforced by discipline — see "Static type checking"
+  under Infrastructure for how that check gets run.
+
+- **`WriteSubmitter` protocol (`relay/store_event.py`) types the
+  `write_submitter` injection point.** Declares just
+  `async def submit(self, event: dict) -> dict`. `StoreEvent`,
+  `WriteQueue`, and test fakes all satisfy it structurally with no shared
+  base class — `WriteQueue.submit()`'s extra `timeout` parameter is fine
+  since it has a default. Verified both that a correct fake type-checks
+  cleanly and that a wrong one (non-async, wrong return type) is rejected
+  with a clear error naming the mismatch. Before this, `write_submitter`
+  had no type annotation at all, so mypy checked nothing about how it was
+  used or what satisfied it — the same "documented in prose, not checked"
+  gap `EventReader` closed for reads, now closed for writes too.
+
+- **Query and submit stay two separately-injectable concerns, not one
+  combined interface.** Considered bundling `query()` and `submit()`
+  into a single object `RelayServer` would hold one reference to.
+  Rejected: `WriteQueue` (the multi-process write adapter) has no
+  storage connection and no sensible way to implement `query()`, so a
+  combined interface would force either a meaningless stub method on it
+  or routing reads through the single writer — the exact bottleneck
+  iteration 037 specifically avoided by keeping reads local (safe under
+  SQLite's WAL mode, which supports many concurrent readers alongside
+  one writer, even across separate OS processes). It would also make
+  test fakes worse: `FakeWriteSubmitter` (used in `test_write_submitter.py`)
+  only implements `submit()` today because that's all those tests need;
+  a combined interface would force every write-focused fake to also
+  stub out an irrelevant `query()`.
+
 ## Event kind policies
 
 - **`KindType` enum and `kind_type()` live in `relay/event.py`.**
@@ -248,12 +286,27 @@ change. For the full history, see the individual iteration docs in `iterations/`
 - **`conftest.py` fixtures for relay tests.** `relay_server` provides a
   single server instance; `make_relay_server` creates multiple instances
   sharing the same `db_path` (used by the persistence test). Centralizes
-  server construction so changes propagate to one place.
+  server construction so changes propagate to one place. `storage` (a
+  fresh in-memory `EventStorage`) and `store_event` (a `StoreEvent`
+  wrapping it) follow the same pattern for tests that unit-test the write
+  policy directly, without a server or websockets.
 
 ## Infrastructure
 
 - **`uv` for all dependency management.** No bare `pip install`. Runtime
   and dev dependencies tracked in `pyproject.toml` with `uv.lock` committed.
+
+- **Static type checking with `mypy`, enforced via a version-controlled
+  but per-clone-activated pre-commit hook.** The codebase already had
+  type hints throughout before this; `mypy` (added as a dev dependency)
+  makes them checked rather than purely documentary — this is what gives
+  the `EventReader` protocol (see Storage) real teeth, since without a
+  checker running, a narrower type is just a comment nobody's forced to
+  respect. The hook lives at `.githooks/pre-commit` (tracked in git) but
+  git doesn't activate hooks from repo content automatically — each
+  clone needs `git config core.hooksPath .githooks` once (documented in
+  README.md's Setup section). `--no-verify` bypasses it; that's git's
+  standard escape hatch, not something this project tries to prevent.
 
 - **Relay entry point: `uv run python -m relay`.** Accepts `--port`
   (default 9700) and `--db` (default `:memory:`) via argparse.
