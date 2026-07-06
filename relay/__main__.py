@@ -4,15 +4,28 @@ import logging
 
 from prometheus_client import start_http_server
 
+from relay.broadcaster import RedisBroadcaster
 from relay.server import RelayServer
+from relay.write_queue import WriteQueue
 
-METRICS_PORT = 9701
+DEFAULT_METRICS_PORT = 9701
 
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Nostr relay server")
     parser.add_argument("--port", type=int, default=9700, help="WebSocket port (default: 9700)")
     parser.add_argument("--db", default=":memory:", help="SQLite database path (default: :memory:)")
+    parser.add_argument("--metrics-port", type=int, default=DEFAULT_METRICS_PORT,
+                         help=f"Prometheus metrics port (default: {DEFAULT_METRICS_PORT}) — "
+                              "give each instance its own when running more than one on one host")
+    parser.add_argument(
+        "--redis-url", default=None,
+        help="If set, run as a connection handler in a multi-process deployment: "
+             "writes submit to a Writer process via WriteQueue over this Redis "
+             "instead of deciding locally, and fanout goes through RedisBroadcaster "
+             "instead of an in-process queue. Requires a separate 'python -m "
+             "relay.writer' process sharing the same --db."
+    )
     parser.add_argument("--debug", action="store_true", help="Enable debug logging")
     return parser.parse_args()
 
@@ -20,11 +33,19 @@ def parse_args():
 async def main():
     args = parse_args()
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO)
-    start_http_server(METRICS_PORT)
-    server = RelayServer(host="localhost", port=args.port, db_path=args.db)
+    start_http_server(args.metrics_port)
+
+    write_submitter = None
+    broadcaster = None
+    if args.redis_url:
+        write_submitter = WriteQueue(args.redis_url)
+        broadcaster = RedisBroadcaster(args.redis_url)
+
+    server = RelayServer(host="localhost", port=args.port, db_path=args.db,
+                          write_submitter=write_submitter, broadcaster=broadcaster)
     async with server.run():
         print(f"Relay running at {server.uri}")
-        print(f"Metrics at http://localhost:{METRICS_PORT}/metrics")
+        print(f"Metrics at http://localhost:{args.metrics_port}/metrics")
         await asyncio.Future()
 
 

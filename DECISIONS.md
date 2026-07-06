@@ -237,6 +237,53 @@ change. For the full history, see the individual iteration docs in `iterations/`
   and `subscribe() -> AsyncIterator[dict]`. `LocalBroadcaster`,
   `RedisBroadcaster`, and test fakes all satisfy it structurally.
 
+## Multi-process deployment
+
+- **`Writer` (`relay/writer.py`) wraps `StoreEvent`, doesn't reimplement
+  it.** Loops `WriteQueue.receive()` → `write_submitter.submit()` →
+  `WriteQueue.reply()`. This is exactly the reuse iteration 037 called
+  for when it first described the intended shape of a multi-process
+  `Writer` — confirmed workable once actually built, not just planned.
+  `Writer` itself doesn't call the `Broadcaster` — the connection
+  handler that originally submitted the event does that (via
+  `RelayServer`'s existing `if result["stored"]: publish()`, unchanged
+  regardless of whether `write_submitter` is `StoreEvent` or
+  `WriteQueue`), since it already holds the reply and its own
+  broadcaster reference; there's no reason for `Writer` to also need one.
+
+- **`Writer`'s `--db` must be a real file path, not `:memory:`, and this
+  is enforced with a clear error rather than left to silently
+  misbehave.** `:memory:` databases exist only within the connection
+  that created them — a distributed writer using one would be invisible
+  to every connection-handling process. Unlike most validation in this
+  project (added only when a test demands it), this check exists because
+  the failure mode without it is silent and confusing (the writer would
+  appear to work, storing nothing anyone else could see) rather than a
+  test gap.
+
+- **`relay/__main__.py`'s `--redis-url` flag is the only thing that
+  switches a `RelayServer` from single-process to multi-process mode.**
+  When set, it constructs `WriteQueue`/`RedisBroadcaster` instead of
+  leaving `write_submitter`/`broadcaster` at their local defaults — no
+  other code path changes. `--metrics-port` was added alongside it,
+  since running more than one relay instance on one host (needed to
+  prove fanout across processes) means each needs its own Prometheus
+  port, not just its own websocket port.
+
+- **Found and fixed via the real multi-process proof, not a unit test:
+  `WriteQueue`'s Redis client has its own independent socket-level read
+  timeout (5s, `redis`'s `DEFAULT_SOCKET_TIMEOUT`), separate from the
+  Redis *protocol*-level `BLPOP timeout=0` ("block forever") we
+  explicitly pass in `receive()`.** A standalone `Writer` process with
+  nothing submitted for 5+ seconds hit a client-side `TimeoutError` and
+  crashed, despite `timeout=0` meaning "never time out" at the Redis
+  level. Every existing automated test submitted something within
+  milliseconds, so this never surfaced there — only running the Writer
+  as a genuinely idle, separate process caught it. Fixed by passing
+  `socket_timeout=None` when constructing the Redis client, so the only
+  timeout that governs blocking calls is the one we explicitly pass per
+  call.
+
 ## Subscriptions
 
 - **Tracked per connection as `{websocket: {sub_id: filters}}`.** Simple

@@ -12,7 +12,12 @@ class WriteQueue:
     REPLY_KEY_PREFIX = "nostr:write-reply:"
 
     def __init__(self, url: str = "redis://localhost:6379"):
-        self._redis = redis.from_url(url)
+        # socket_timeout=None disables the client's own independent socket
+        # read timeout (defaults to 5s), which would otherwise kill the
+        # connection out from under a legitimately long-blocking BLPOP —
+        # e.g. receive()'s timeout=0 ("block forever") is a Redis-protocol
+        # timeout, not a client-socket one, and the two are unrelated.
+        self._redis = redis.from_url(url, socket_timeout=None)
 
     async def submit(self, event: dict, timeout: float = 5.0) -> dict:
         """Called by a connection handler: enqueue the event for the writer,
