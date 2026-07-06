@@ -1,11 +1,13 @@
+import asyncio
 import json
 import logging
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 import websockets
 
+from relay.broadcaster import Broadcaster, LocalBroadcaster
 from relay.event import KindType, ValidationError, kind_type, matches_filter, validate_event, validate_filter
 from relay.metrics import EVENT_PROCESSING_TIME, QUERY_TIME, REQ_TIME
 from relay.storage import EventReader, EventStorage
@@ -35,7 +37,8 @@ class RelayServer:
 
     def __init__(self, host: str = "localhost", port: int = 0,
                  db_path: Path | str = ":memory:",
-                 write_submitter: WriteSubmitter | None = None):
+                 write_submitter: WriteSubmitter | None = None,
+                 broadcaster: Broadcaster | None = None):
         self.host = host
         self._requested_port = port
         self._server: websockets.Server | None = None
@@ -43,6 +46,7 @@ class RelayServer:
         self._storage: EventReader = storage
         self._subscriptions: dict[websockets.ServerConnection, dict[str, list[dict]]] = {}
         self._write_submitter: WriteSubmitter = write_submitter or StoreEvent(storage)
+        self._broadcaster: Broadcaster = broadcaster or LocalBroadcaster()
 
     @property
     def port(self) -> int:
@@ -99,13 +103,13 @@ class RelayServer:
                         # Never stored per NIP-01, so there's no accept/reject
                         # decision to defer to the write submitter.
                         await websocket.send(json.dumps(["OK", event["id"], True, ""]))
-                        await self._notify_subscribers(event)
+                        await self._broadcaster.publish(event)
                     else:
                         result = await self._write_submitter.submit(event)
                         await websocket.send(json.dumps(
                             ["OK", event["id"], result["ok"], result["reason"]]))
                         if result["stored"]:
-                            await self._notify_subscribers(event)
+                            await self._broadcaster.publish(event)
                     EVENT_PROCESSING_TIME.observe(time.monotonic() - start)
                 elif message[0] == "REQ":
                     if len(message) < 3:
@@ -146,14 +150,23 @@ class RelayServer:
         finally:
             del self._subscriptions[websocket]
 
+    async def _consume_broadcaster(self) -> None:
+        subscription = await self._broadcaster.subscribe()
+        async for event in subscription:
+            await self._notify_subscribers(event)
+
     @asynccontextmanager
     async def run(self):
         self._server = await websockets.serve(
             self._handle_connection, self.host, self._requested_port
         )
+        consume_task = asyncio.create_task(self._consume_broadcaster())
         try:
             yield self
         finally:
+            consume_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await consume_task
             self._server.close()
             await self._server.wait_closed()
             self._server = None

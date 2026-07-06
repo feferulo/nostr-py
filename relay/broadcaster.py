@@ -1,8 +1,52 @@
-"""Redis-backed pub/sub broadcaster for cross-process event fanout."""
+"""Broadcasters for event fanout: LocalBroadcaster for a single process,
+RedisBroadcaster for fanout across processes."""
 
+import asyncio
 import json
+from typing import AsyncIterator, Protocol
 
 import redis.asyncio as redis
+
+
+class Broadcaster(Protocol):
+    """What RelayServer needs for fanout — satisfied structurally by
+    LocalBroadcaster, RedisBroadcaster, and test fakes alike."""
+
+    async def publish(self, event: dict) -> None: ...
+    async def subscribe(self) -> AsyncIterator[dict]: ...
+
+
+class QueueSubscription:
+    """An active subscription to a LocalBroadcaster, yielding published
+    events as plain dicts — same calling convention as
+    BroadcastSubscription, so RelayServer never needs to know which
+    Broadcaster it's holding."""
+
+    def __init__(self, queue: "asyncio.Queue[dict]"):
+        self._queue = queue
+
+    def __aiter__(self) -> "QueueSubscription":
+        return self
+
+    async def __anext__(self) -> dict:
+        return await self._queue.get()
+
+
+class LocalBroadcaster:
+    """In-process fanout backed by an asyncio.Queue. Only works within a
+    single process — an asyncio.Queue is in-memory and can't be shared
+    across processes, unlike RedisBroadcaster. Exactly one consumer is
+    expected per instance (RelayServer's own background subscribe task),
+    which is why a plain single-consumer Queue is sufficient here."""
+
+    def __init__(self):
+        self._queue: "asyncio.Queue[dict]" = asyncio.Queue()
+
+    async def publish(self, event: dict) -> None:
+        await self._queue.put(event)
+
+    async def subscribe(self) -> QueueSubscription:
+        return QueueSubscription(self._queue)
 
 
 class BroadcastSubscription:

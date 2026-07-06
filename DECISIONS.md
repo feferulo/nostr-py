@@ -201,6 +201,42 @@ change. For the full history, see the individual iteration docs in `iterations/`
   single writer for something with no persistent state to serialize
   access to.
 
+- **`Broadcaster` wired into `RelayServer`: both publish call sites
+  (ephemeral events, and stored non-ephemeral events) call
+  `self._broadcaster.publish(event)` instead of `_notify_subscribers`
+  directly.** `RelayServer.run()` starts one background task
+  (`_consume_broadcaster`) that subscribes once and calls
+  `_notify_subscribers` for every event it receives, cancelled
+  alongside the websocket server in `run()`'s `finally`. Defaults to
+  `LocalBroadcaster`, so this is a seam, not an observable behavior
+  change, for single-process use — verified by re-running the full
+  suite with `-W error::RuntimeWarning` (no dangling-task warnings from
+  the new background task's cancellation) and by an end-to-end check
+  against a real `RedisBroadcaster` (not just `LocalBroadcaster` or
+  mypy's structural check).
+
+- **`LocalBroadcaster` (`relay/broadcaster.py`) satisfies the exact same
+  `publish`/`subscribe` shape as `RedisBroadcaster`, backed by an
+  `asyncio.Queue`, rather than a synchronous shortcut that calls
+  `_notify_subscribers` directly.** An earlier version of this design
+  had `RelayServer` special-case whether to spawn the background
+  subscribe task based on which concrete broadcaster was injected —
+  rejected on review, since that means `RelayServer` would need to know
+  the concrete type of a supposedly swappable port, defeating the point
+  of it being one. Giving `LocalBroadcaster` a real (if trivial)
+  `subscribe()` means `RelayServer` always runs the same one
+  background task, unconditionally, regardless of which broadcaster is
+  injected — the only difference between single-process and
+  multi-process is which adapter gets constructed. Cost: delivery goes
+  from fully synchronous (today) to asynchronous-but-effectively-
+  immediate (one event-loop tick via the queue) even in the default
+  case — small enough that no existing test needed to change.
+
+- **`Broadcaster` protocol added (`relay/broadcaster.py`), same pattern
+  as `EventReader`/`WriteSubmitter`.** Declares `publish(event) -> None`
+  and `subscribe() -> AsyncIterator[dict]`. `LocalBroadcaster`,
+  `RedisBroadcaster`, and test fakes all satisfy it structurally.
+
 ## Subscriptions
 
 - **Tracked per connection as `{websocket: {sub_id: filters}}`.** Simple
