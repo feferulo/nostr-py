@@ -380,6 +380,34 @@ change. For the full history, see the individual iteration docs in `iterations/`
 - **CLOSE silently ignores unknown sub_ids.** `dict.pop` with a default.
   NIP-01 doesn't specify error behavior for this case.
 
+- **`_notify_subscribers` catches `websockets.exceptions.ConnectionClosed`
+  around each individual `send()`, not just around the per-connection
+  message loop in `_handle_connection`.** It runs inside
+  `_consume_broadcaster`, a single background task shared by every
+  connection. A subscriber whose socket died abruptly (client crash,
+  network loss) can still have a live entry in `_subscriptions` in the
+  window before its own handler task notices and runs `finally: del
+  self._subscriptions[websocket]` — `ws.send()` on it raises immediately.
+  Left uncaught, that one dead connection would propagate up through the
+  shared task and kill it, silently ending real-time fanout for every
+  other subscriber, not just the one that disconnected. Caught broadly
+  (`ConnectionClosed`, not just `...Error`) rather than mirroring
+  `_handle_connection`'s narrower catch: here the failure is a direct
+  `send()` call, not an `async for` loop that naturally ends on a clean
+  close, so both a stale clean-closed and a stale abruptly-closed entry
+  need the same handling.
+
+- **`_notify_subscribers` also removes a connection from `_subscriptions`
+  once its `send()` raises `ConnectionClosed`, rather than only catching
+  and moving on.** Otherwise the same dead entry gets retried — and
+  logged — on every future published event until the per-connection
+  handler's own independent (recv-side) cleanup eventually catches up.
+  Deletion is deferred until after the `for ws, subs in
+  self._subscriptions.items()` loop finishes (collected into a `stale`
+  set during iteration, deleted afterward): removing a key from a dict
+  while iterating it directly raises `RuntimeError: dictionary changed
+  size during iteration`.
+
 ## Filter matching
 
 - **`limit` is applied per filter, not globally.** Each filter in a REQ

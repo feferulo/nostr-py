@@ -60,10 +60,23 @@ class RelayServer:
         return f"ws://{self.host}:{self.port}"
 
     async def _notify_subscribers(self, event: dict) -> None:
+        stale = set()
         for ws, subs in self._subscriptions.items():
             for sub_id, filters in subs.items():
                 if any(matches_filter(event, f) for f in filters):
-                    await ws.send(json.dumps(["EVENT", sub_id, event]))
+                    try:
+                        await ws.send(json.dumps(["EVENT", sub_id, event]))
+                    except websockets.exceptions.ConnectionClosed:
+                        logger.debug(
+                            "dropping stale connection (%s)", ws.remote_address,
+                        )
+                        stale.add(ws)
+                        break
+        # Deferred until iteration over self._subscriptions.items() above
+        # is finished — deleting from it mid-iteration would raise
+        # RuntimeError: dictionary changed size during iteration.
+        for ws in stale:
+            del self._subscriptions[ws]
 
     async def _handle_connection(self, websocket: websockets.ServerConnection) -> None:
         self._subscriptions[websocket] = {}
