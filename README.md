@@ -52,6 +52,35 @@ This starts the relay on `ws://localhost:9700` (default) and exposes
 Prometheus metrics at `http://localhost:9701/metrics`. Use `--db` to
 persist events to a file instead of in-memory storage.
 
+## Running a distributed (multi-process) deployment
+
+```bash
+docker compose up -d                        # starts redis + the nginx load balancer, among others
+uv run python scripts/start_distributed.py  # starts a Writer + 4 connection-handler processes
+```
+
+Both stay running until you stop them (Ctrl+C for the second command).
+Once both are up, everything — the relay client, `nak`, any stress
+script — points at `ws://localhost:9700`, the *same* default URL as a
+single-process relay. nginx (`loadbalancer/nginx.conf`) transparently
+round-robins each new connection across the 4 handler processes, so
+nothing needs to know it's talking to a distributed deployment instead
+of one relay. `--handlers N` changes the count, but must match the
+number of `server` entries in `loadbalancer/nginx.conf`'s `upstream`
+block if you change it.
+
+With both running, stress scripts need no special flags — they already
+default to `ws://localhost:9700`:
+
+```bash
+uv run python -m stress.combined_stress --sweep
+```
+
+The Writer and connection-handler processes run as plain host processes
+(not containers) — see DECISIONS.md for why: containerizing the actual
+components being measured would add Docker network overhead that could
+skew stress-test results.
+
 ## Metrics
 
 The relay exposes Prometheus metrics on port 9701. A Prometheus + Grafana

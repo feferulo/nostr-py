@@ -24,3 +24,13 @@ services:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
     depends_on:
       - prometheus
+
+  loadbalancer:
+    image: nginx:latest
+    container_name: nostr-relay-loadbalancer
+    ports:
+      - "9700:9700"
+    volumes:
+      - ./loadbalancer/nginx.conf:/etc/nginx/nginx.conf:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

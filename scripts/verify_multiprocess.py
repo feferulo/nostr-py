@@ -108,9 +108,16 @@ async def verify() -> None:
         print("  PASSED: handler B's subscriber received the live push via RedisBroadcaster")
 
 
+class _HelpFormatter(argparse.RawDescriptionHelpFormatter, argparse.ArgumentDefaultsHelpFormatter):
+    """Preserves the module docstring's own line breaks (RawDescription)
+    while also showing each argument's default value (ArgumentDefaults) —
+    neither formatter alone does both."""
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--redis-url", default="redis://localhost:6379")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=_HelpFormatter)
+    parser.add_argument("--redis-url", default="redis://localhost:6379",
+                         help="Redis instance shared by all processes")
     args = parser.parse_args()
 
     with tempfile.TemporaryDirectory() as tmp_dir:

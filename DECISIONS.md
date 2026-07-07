@@ -284,6 +284,90 @@ change. For the full history, see the individual iteration docs in `iterations/`
   timeout that governs blocking calls is the one we explicitly pass per
   call.
 
+- **A second, related timeout bug found only under real heavy
+  concurrent load: `socket_connect_timeout` (also 5s by default),
+  separate again from `socket_timeout`.** Running the combined stress
+  sweep against 4 real connection-handler processes all submitting
+  through the same `WriteQueue`/Redis at once produced client-side
+  `redis.exceptions.TimeoutError: Timeout connecting to server` errors
+  under the highest concurrency level — establishing a new pooled Redis
+  connection occasionally took longer than 5s under contention, not
+  because Redis was unreachable. Fixed the same way, in both
+  `WriteQueue` and (proactively, since it shares the same client
+  defaults and hadn't yet been exercised this hard) `RedisBroadcaster`:
+  `socket_connect_timeout=None`. Neither of the two `WriteQueue` timeout
+  bugs was reachable by any test lighter than genuinely heavy,
+  multi-process concurrent load — the whole reason to keep insisting on
+  real proofs rather than trusting unit tests alone for this kind of
+  thing.
+
+- **`nginx` added as a load balancer (`loadbalancer/nginx.conf`,
+  a new `docker-compose.yml` service) so every stress script and client
+  can keep pointing at one default URL (`ws://localhost:9700`)
+  regardless of whether one relay or several connection-handler
+  processes are behind it.** Before this, testing the distributed
+  deployment meant manually tracking multiple ports and (for
+  `combined_stress.py`) passing multiple `--url` values to round-robin
+  across in the client itself — workable for a one-off proof, but
+  awkward for routine iteration. nginx's default round-robin upstream
+  balancing does the same job transparently.
+
+- **Only `nginx` is containerized; the Writer and connection-handler
+  processes stay on the host, extending the iteration 033 decision
+  rather than reversing it for convenience.** Considered dockerizing all
+  of it for a single `docker compose up` workflow. Rejected: this
+  project's central purpose is measuring Python's real performance
+  characteristics under load — putting the actual measured components
+  behind Docker's network virtualization would add an unknown, variable
+  cost to every future stress-test comparison, undermining exactly the
+  kind of careful isolation this session's other findings depended on
+  (the two Redis timeout bugs above were only findable because nothing
+  about the test setup was already an unknown quantity). nginx's own
+  overhead isn't the same kind of confound — it's new infrastructure
+  being added deliberately, and a real deployment would pay the same
+  cost, so it doesn't distort the comparison.
+
+- **`relay/__main__.py` gained a `--host` flag (default `localhost`,
+  preserving existing behavior).** Needed because nginx — running in
+  its own container — reaches connection-handler processes via
+  `host.docker.internal`, which requires the process to be listening on
+  `0.0.0.0`, not just the loopback interface. `scripts/start_distributed.py`
+  passes `--host 0.0.0.0` explicitly for the handlers it starts; nothing
+  else changes its binding behavior.
+
+- **`scripts/start_distributed.py` handles `SIGTERM` explicitly, not just
+  `KeyboardInterrupt`.** Found by actually killing the script with plain
+  `kill <pid>` and checking `ps` afterward: Python only raises
+  `KeyboardInterrupt` for `SIGINT` (Ctrl+C), so `SIGTERM` bypassed the
+  `try/finally` cleanup entirely and orphaned every child process (the
+  Writer and all N handlers) — the exact failure mode this script exists
+  to avoid. Fixed by installing a `SIGTERM` handler that raises
+  `KeyboardInterrupt`, routing both signals through the same cleanup
+  path.
+
+- **`monitoring/prometheus.yml` scrapes all five possible metrics
+  ports at once (`:9701` single-process default, `:9801`/`:9803`/
+  `:9805`/`:9807` the four `scripts/start_distributed.py` handlers)
+  under one job, rather than switching config based on deployment
+  mode.** Whichever aren't actually running just show as `down` targets
+  in Prometheus — harmless, and means the same `docker compose up -d`
+  works unmodified for either a single-process or distributed relay,
+  with no config toggle to remember. This was a real, initially-missed
+  gap: the dashboard (from iteration 033) was built and wired only for
+  the single-process case, and would have silently shown nothing for a
+  distributed deployment without this.
+
+- **Grafana panel queries wrap throughput in `sum(...)` and latency in
+  `histogram_quantile(q, sum(rate(...)) by (le))` rather than bare
+  `rate()`/`histogram_quantile()`.** `sum()` before `histogram_quantile`
+  merges each instance's bucket counts before computing the percentile —
+  the statistically valid way to get one aggregate percentile across
+  multiple relay instances, unlike averaging separately-computed
+  per-instance percentiles (which is not a valid operation on
+  percentiles). With one instance scraped (the single-process case),
+  `sum()` over one series is a no-op, so the same panels work unchanged
+  in both deployment modes.
+
 ## Subscriptions
 
 - **Tracked per connection as `{websocket: {sub_id: filters}}`.** Simple
@@ -478,3 +562,29 @@ change. For the full history, see the individual iteration docs in `iterations/`
   bottleneck, serialization and connection handling were. `WriteQueue`
   exists to let N connection-handling processes submit to that one writer
   rather than each maintaining its own redundant, racy copy of storage.
+
+- **`relay/__main__.py`'s default logging level is `WARNING`, not
+  `INFO`.** At `INFO`, the `websockets` library itself logs a line for
+  every connection open/close — harmless normally, but noisy enough
+  during stress tests (hundreds of short-lived connections) that it
+  drowned out the relay's own output. `WARNING` still surfaces real
+  problems (`logger.exception` for connection errors is `ERROR`, always
+  shown); `--debug` still switches to `DEBUG` for anyone who wants the
+  verbose path.
+
+- **Stress scripts use `logging` for diagnostics and plain `print()` for
+  the actual output (results tables, summaries) — not one or the
+  other.** `combined_stress.py`'s progress messages ("Seeding N
+  events...", "Running for Xs...", the writer-pool-exhaustion warning)
+  go through a module-level `logger` (configured to `INFO`, stderr by
+  default); the sweep table and `print_result()` output stay as
+  `print()`. Using `logging` for everything doesn't work cleanly here:
+  its default handler already writes to stderr, so the table would
+  either have to go through a separately-configured stdout handler (more
+  setup for no behavior change) or logging would have needed fighting to
+  suppress its default timestamp/level prefix, which would visually
+  break the table's fixed-width columns. Using `print()` for everything
+  was the previous state, and required manually passing `file=sys.stderr`
+  at every diagnostic call site to keep the table separable via shell
+  redirection — `logging` gets the same separation for free, plus
+  levels, without per-call bookkeeping.

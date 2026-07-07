@@ -17,7 +17,13 @@ class WriteQueue:
         # connection out from under a legitimately long-blocking BLPOP —
         # e.g. receive()'s timeout=0 ("block forever") is a Redis-protocol
         # timeout, not a client-socket one, and the two are unrelated.
-        self._redis = redis.from_url(url, socket_timeout=None)
+        # socket_connect_timeout=None disables the same client's separate
+        # 5s timeout for *establishing* new pooled connections, found under
+        # heavy concurrent load (many connection-handler processes, each
+        # with many writers, all opening WriteQueue connections at once) —
+        # transient contention made individual TCP handshakes occasionally
+        # slower than 5s, not because Redis was actually unreachable.
+        self._redis = redis.from_url(url, socket_timeout=None, socket_connect_timeout=None)
 
     async def submit(self, event: dict, timeout: float = 5.0) -> dict:
         """Called by a connection handler: enqueue the event for the writer,

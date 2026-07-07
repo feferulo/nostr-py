@@ -19,11 +19,17 @@ Usage:
 
     # Custom single run
     uv run python stress/combined_stress.py --writers 8 --readers 8 --subscribers 8
+
+    # Against a horizontally-scaled deployment: round-robin across multiple
+    # connection-handler processes instead of one
+    uv run python stress/combined_stress.py --sweep \
+        --url ws://localhost:9800 ws://localhost:9802 ws://localhost:9804 ws://localhost:9806
 """
 
 import argparse
 import asyncio
 import json
+import logging
 import secrets
 import time
 from dataclasses import dataclass, field
@@ -32,6 +38,8 @@ import websockets
 from coincurve import PrivateKey
 
 from nostr.event import make_event
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -94,9 +102,11 @@ async def writer_worker(url: str, events: list[str], stop: asyncio.Event) -> Pop
             idx += 1
 
         if idx >= len(events) and not stop.is_set():
-            print(f"  WARNING: writer exhausted its {len(events)}-event pool "
-                  f"before duration elapsed — throughput is understated. "
-                  f"Increase --events-per-writer.")
+            logger.warning(
+                "writer exhausted its %d-event pool before duration elapsed — "
+                "throughput is understated. Increase --events-per-writer.",
+                len(events),
+            )
 
     return PopulationResult(
         name="writer",
@@ -197,7 +207,7 @@ async def seed_relay(url: str, events: list[dict]) -> None:
 # ---------------------------------------------------------------------------
 
 async def run_combined(
-    url: str,
+    urls: list[str],
     n_writers: int,
     n_readers: int,
     n_subscribers: int,
@@ -206,6 +216,11 @@ async def run_combined(
     matches: int,
     events_per_writer: int,
 ) -> tuple[PopulationResult, PopulationResult, PopulationResult]:
+    # Round-robin each population's workers across the given URLs — with
+    # one URL this is identical to today's single-process behavior; with
+    # several, it spreads connections across independent connection-handler
+    # processes the way a real horizontally-scaled deployment would.
+    url = urls[0]
     sk = PrivateKey()
     tag_value = secrets.token_hex(32)
     # Pinned rather than left to make_event's time.time() default: seeding
@@ -230,7 +245,7 @@ async def run_combined(
 
     # Build seed corpus for readers: `matches` events with the target tag,
     # the rest are noise
-    print(f"  Seeding {seed_count} events ({matches} matching)...")
+    logger.info("Seeding %d events (%d matching)...", seed_count, matches)
     seed_events = [
         make_event(sk, content=f"seed {i}", kind=1, tags=[["e", tag_value]])
         for i in range(matches)
@@ -250,22 +265,24 @@ async def run_combined(
 
     stop = asyncio.Event()
 
-    # Launch all workers
+    # Launch all workers, round-robin across the given URLs
     writer_tasks = [
-        asyncio.create_task(writer_worker(url, pool, stop))
-        for pool in writer_pools
+        asyncio.create_task(writer_worker(urls[i % len(urls)], pool, stop))
+        for i, pool in enumerate(writer_pools)
     ]
     reader_tasks = [
-        asyncio.create_task(reader_worker(url, read_filter, stop))
-        for _ in range(n_readers)
+        asyncio.create_task(reader_worker(urls[i % len(urls)], read_filter, stop))
+        for i in range(n_readers)
     ]
     subscriber_tasks = [
-        asyncio.create_task(subscriber_worker(url, sub_filter, stop))
-        for _ in range(n_subscribers)
+        asyncio.create_task(subscriber_worker(urls[i % len(urls)], sub_filter, stop))
+        for i in range(n_subscribers)
     ]
 
-    print(f"  Running for {duration}s "
-          f"({n_writers}w + {n_readers}r + {n_subscribers}s)...")
+    logger.info(
+        "Running for %ds (%dw + %dr + %ds)...",
+        duration, n_writers, n_readers, n_subscribers,
+    )
     await asyncio.sleep(duration)
     stop.set()
 
@@ -327,13 +344,14 @@ SWEEP_LEVELS = [
 
 
 async def run_sweep(
-    url: str,
+    urls: list[str],
     duration: int,
     seed_count: int,
     matches: int,
     events_per_writer: int,
 ) -> None:
     print("\n=== Combined stress sweep ===")
+    print(f"Handlers: {urls}")
     print(f"{'Level':<20} {'Write /s':>10} {'Write p99':>10} "
           f"{'Read /s':>10} {'Read p99':>10} {'Fanout /s':>10}")
     print("-" * 72)
@@ -341,7 +359,7 @@ async def run_sweep(
     for n_writers, n_readers, n_subs in SWEEP_LEVELS:
         label = f"{n_writers}w+{n_readers}r+{n_subs}s"
         w, r, s = await run_combined(
-            url, n_writers, n_readers, n_subs, duration, seed_count, matches,
+            urls, n_writers, n_readers, n_subs, duration, seed_count, matches,
             events_per_writer,
         )
         write_ps = f"{w.throughput:.1f}" if w.total else "—"
@@ -368,7 +386,12 @@ def main() -> None:
         ),
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    parser.add_argument("--url", default="ws://localhost:9700")
+    parser.add_argument(
+        "--url", nargs="+", default=["ws://localhost:9700"], dest="urls",
+        help="One or more relay URLs. With several, each population's workers "
+             "are round-robined across them, modeling a horizontally-scaled "
+             "deployment (one URL per connection-handler process)."
+    )
     parser.add_argument("--duration", type=int, default=30,
                         help="Seconds to run each population")
     parser.add_argument("--seed", type=int, default=5000,
@@ -392,16 +415,19 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+
     if args.sweep:
         asyncio.run(run_sweep(
-            args.url, args.duration, args.seed, args.matches, args.events_per_writer,
+            args.urls, args.duration, args.seed, args.matches, args.events_per_writer,
         ))
     else:
-        print(f"\nRunning combined stress: "
-              f"{args.writers}w + {args.readers}r + {args.subscribers}s "
-              f"for {args.duration}s...")
+        logger.info(
+            "Running combined stress: %dw + %dr + %ds for %ds against %s...",
+            args.writers, args.readers, args.subscribers, args.duration, args.urls,
+        )
         w, r, s = asyncio.run(run_combined(
-            args.url, args.writers, args.readers, args.subscribers,
+            args.urls, args.writers, args.readers, args.subscribers,
             args.duration, args.seed, args.matches, args.events_per_writer,
         ))
         print("\n--- Results ---")

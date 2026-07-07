@@ -76,7 +76,11 @@ class RedisBroadcaster:
     CHANNEL = "nostr:events"
 
     def __init__(self, url: str = "redis://localhost:6379"):
-        self._redis = redis.from_url(url)
+        # Same reasoning as WriteQueue: disable the client's own independent
+        # socket read/connect timeouts (5s each by default) so only our own
+        # explicit blocking (subscribe()'s indefinite get_message) and actual
+        # network conditions govern behavior, not an unrelated client default.
+        self._redis = redis.from_url(url, socket_timeout=None, socket_connect_timeout=None)
 
     async def publish(self, event: dict) -> None:
         await self._redis.publish(self.CHANNEL, json.dumps(event))

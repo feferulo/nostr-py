@@ -12,7 +12,7 @@
       "id": 1,
       "type": "timeseries",
       "title": "Event write throughput",
-      "description": "rate(relay_event_processing_seconds_count[1m]) - events processed per second, all outcomes (OK, rejected, duplicate)",
+      "description": "sum(rate(relay_event_processing_seconds_count[1m])) - events processed per second, all outcomes (OK, rejected, duplicate), summed across every scraped instance (one for a single-process relay, or N for scripts/start_distributed.py's connection handlers)",
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
@@ -20,7 +20,7 @@
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "rate(relay_event_processing_seconds_count[1m])",
+          "expr": "sum(rate(relay_event_processing_seconds_count[1m]))",
           "legendFormat": "events/s"
         }
       ]
@@ -29,7 +29,7 @@
       "id": 2,
       "type": "timeseries",
       "title": "Event processing latency",
-      "description": "p50/p99 of relay_event_processing_seconds - full EVENT path, message receipt to OK/NOTICE",
+      "description": "p50/p99 of relay_event_processing_seconds - full EVENT path, message receipt to OK/NOTICE - buckets summed across every scraped instance before computing the quantile, which is the statistically valid way to get one aggregate percentile across multiple instances (unlike averaging separate per-instance percentiles)",
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
@@ -37,13 +37,13 @@
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "histogram_quantile(0.5, rate(relay_event_processing_seconds_bucket[1m]))",
+          "expr": "histogram_quantile(0.5, sum(rate(relay_event_processing_seconds_bucket[1m])) by (le))",
           "legendFormat": "p50"
         },
         {
           "refId": "B",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "histogram_quantile(0.99, rate(relay_event_processing_seconds_bucket[1m]))",
+          "expr": "histogram_quantile(0.99, sum(rate(relay_event_processing_seconds_bucket[1m])) by (le))",
           "legendFormat": "p99"
         }
       ]
@@ -52,7 +52,7 @@
       "id": 3,
       "type": "timeseries",
       "title": "Query throughput",
-      "description": "rate(relay_query_seconds_count[1m]) - REQ storage queries per second",
+      "description": "sum(rate(relay_query_seconds_count[1m])) - REQ storage queries per second, summed across every scraped instance",
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
@@ -60,7 +60,7 @@
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "rate(relay_query_seconds_count[1m])",
+          "expr": "sum(rate(relay_query_seconds_count[1m]))",
           "legendFormat": "queries/s"
         }
       ]
@@ -69,7 +69,7 @@
       "id": 4,
       "type": "timeseries",
       "title": "Query latency: storage query vs. full REQ",
-      "description": "relay_query_seconds (storage.query() only) vs. relay_req_seconds (receipt to EOSE, including serialization and sending). A stable gap between the two means time is going into sending events over the WebSocket, not the SQL query.",
+      "description": "relay_query_seconds (storage.query() only) vs. relay_req_seconds (receipt to EOSE, including serialization and sending), buckets summed across every scraped instance before computing quantiles. A stable gap between the two means time is going into sending events over the WebSocket, not the SQL query.",
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
@@ -77,25 +77,25 @@
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "histogram_quantile(0.5, rate(relay_query_seconds_bucket[1m]))",
+          "expr": "histogram_quantile(0.5, sum(rate(relay_query_seconds_bucket[1m])) by (le))",
           "legendFormat": "query p50"
         },
         {
           "refId": "B",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "histogram_quantile(0.99, rate(relay_query_seconds_bucket[1m]))",
+          "expr": "histogram_quantile(0.99, sum(rate(relay_query_seconds_bucket[1m])) by (le))",
           "legendFormat": "query p99"
         },
         {
           "refId": "C",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "histogram_quantile(0.5, rate(relay_req_seconds_bucket[1m]))",
+          "expr": "histogram_quantile(0.5, sum(rate(relay_req_seconds_bucket[1m])) by (le))",
           "legendFormat": "req p50"
         },
         {
           "refId": "D",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "histogram_quantile(0.99, rate(relay_req_seconds_bucket[1m]))",
+          "expr": "histogram_quantile(0.99, sum(rate(relay_req_seconds_bucket[1m])) by (le))",
           "legendFormat": "req p99"
         }
       ]
