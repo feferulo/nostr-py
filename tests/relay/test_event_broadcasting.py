@@ -168,6 +168,36 @@ async def test_notify_subscribers_removes_a_stale_connection(make_relay_server):
 
 
 @pytest.mark.asyncio
+async def test_fanout_delivers_identical_event_to_multiple_subscribers(make_relay_server):
+    """One published event matching several open subscriptions must reach
+    every one of them, each wrapped in its own sub_id but carrying the
+    identical event payload. Guards the fanout path where the event body
+    is serialized once and reused across subscribers (rather than
+    re-serialized per subscriber): the reuse must not corrupt or mix up
+    which sub_id each client sees."""
+    broadcaster = LocalBroadcaster()
+    server = make_relay_server(broadcaster=broadcaster)
+
+    sk = PrivateKey()
+    event = make_event(sk, content="one event, many subscribers", kind=1)
+
+    async with server.run():
+        async with websockets.connect(server.uri) as sub_a, \
+                websockets.connect(server.uri) as sub_b:
+            await sub_a.send(json.dumps(["REQ", "a", {"kinds": [1]}]))
+            await sub_b.send(json.dumps(["REQ", "b", {"kinds": [1]}]))
+            assert json.loads(await asyncio.wait_for(sub_a.recv(), timeout=2)) == ["EOSE", "a"]
+            assert json.loads(await asyncio.wait_for(sub_b.recv(), timeout=2)) == ["EOSE", "b"]
+
+            await broadcaster.publish(event)
+
+            msg_a = json.loads(await asyncio.wait_for(sub_a.recv(), timeout=2))
+            msg_b = json.loads(await asyncio.wait_for(sub_b.recv(), timeout=2))
+            assert msg_a == ["EVENT", "a", event]
+            assert msg_b == ["EVENT", "b", event]
+
+
+@pytest.mark.asyncio
 async def test_broadcaster_events_are_delivered_to_local_subscribers(make_relay_server):
     """Proves RelayServer runs a background task consuming its
     broadcaster's subscription and delivering matches to locally

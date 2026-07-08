@@ -408,6 +408,25 @@ change. For the full history, see the individual iteration docs in `iterations/`
   while iterating it directly raises `RuntimeError: dictionary changed
   size during iteration`.
 
+- **Fanout serializes the event body once per published event, reused
+  across all matching subscribers.** `_notify_subscribers` computes
+  `json.dumps(event)` once, then builds each subscriber's frame as
+  `f'["EVENT", {json.dumps(sub_id)}, {event_json}]'` rather than calling
+  `json.dumps(["EVENT", sub_id, event])` per subscriber (which re-encodes
+  the whole event every time). Profiling (iteration 043) showed the
+  outbound send path — not crypto — dominated event-loop CPU; the
+  redundant per-subscriber re-encoding scales with subscriber count and
+  runs on the single shared broadcaster task, so it blocked all
+  connections. A micro-benchmark measured ~6× faster serialization at 24
+  subscribers/event, ~9× at 256. The f-string reproduces the old
+  `json.dumps` output byte-for-byte (default `", "` separators),
+  including JSON-escaped `sub_id`s — `sub_id` is passed through
+  `json.dumps` (not raw-interpolated) precisely because it is arbitrary
+  client text validated only for length, so it may contain characters
+  needing escaping. Behavior-neutral: a refactor guarded by the existing
+  broadcast tests plus a two-subscriber fanout test, not a red→green
+  change.
+
 ## Filter matching
 
 - **`limit` is applied per filter, not globally.** Each filter in a REQ
@@ -505,6 +524,16 @@ change. For the full history, see the individual iteration docs in `iterations/`
 
 - **Relay entry point: `uv run python -m relay`.** Accepts `--port`
   (default 9700) and `--db` (default `:memory:`) via argparse.
+
+- **WebSocket per-message compression is disabled (`compression=None` in
+  `websockets.serve`).** websockets enables permessage-deflate by
+  default. The relay's hot path is serializing and writing many small
+  JSON frames on the event loop; profiling under load (iteration 043)
+  attributed ~12% of on-CPU event-loop time to zlib in the send path, for
+  bandwidth savings that don't matter on a localhost/LAN relay. Since the
+  loop is single-threaded and CPU-bound under concurrency, that
+  compression time directly blocks every connection, so turning it off
+  reclaims loop capacity rather than just trading CPU for bandwidth.
 
 - **Prometheus metrics on port 9701.** `prometheus_client`'s built-in
   HTTP server runs alongside the relay. Metrics live in
