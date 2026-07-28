@@ -486,14 +486,27 @@ change. For the full history, see the individual iteration docs in `iterations/`
 - **Random key if none provided.** `PrivateKey()` generates a random key.
   Keeps the simple case simple while allowing key injection.
 
-- **`asyncio.Queue` for event buffering.** The `subscribe` method may
-  receive stored events before EOSE. A queue decouples receiving from
-  consuming. `next_event` checks the queue first, then reads from the
-  WebSocket.
+- **Per-subscription `asyncio.Queue`s for event buffering.** A shared
+  queue of bare events (or even of `(sub_id, event)` tuples with a
+  filter) cannot cleanly support concurrent REQs: `asyncio.Queue` has
+  no peek, so filtering forces re-queueing and reorders relative to
+  later arrivals. One queue per `sub_id` makes `next_event(sub_id)` a
+  natural demux. Events received while waiting on one subscription are
+  routed into the matching queue via the NIP-01 subscription_id on
+  EVENT. `subscribe` still drains until EOSE for its own `sub_id`,
+  enqueueing any interleaved EVENTs for other active subscriptions.
+  Re-subscribing the same `sub_id` replaces its queue (mirrors REQ
+  replace on the relay).
 
-- **No client-side subscription bookkeeping on close.** `close()` sends
-  the CLOSE message but doesn't track which subscriptions are active
-  locally. No test demands it.
+- **`next_event` requires `sub_id`.** Returning a bare event is enough
+  once the caller names the subscription; a `(sub_id, event)` return
+  type would only be needed for an "any subscription" waiter, which no
+  test demands. Breaking change from the previous no-arg API.
+
+- **`close()` still does not drop the local queue.** Dropping it would
+  make post-CLOSE `next_event(sub_id)` unable to observe a relay that
+  wrongly kept pushing — the existing unsubscribe test relies on that
+  timeout. Leftover pre-CLOSE buffered events remain readable.
 
 ## Testing
 
