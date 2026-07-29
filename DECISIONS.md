@@ -491,12 +491,17 @@ change. For the full history, see the individual iteration docs in `iterations/`
   filter) cannot cleanly support concurrent REQs: `asyncio.Queue` has
   no peek, so filtering forces re-queueing and reorders relative to
   later arrivals. One queue per `sub_id` makes `next_event(sub_id)` a
-  natural demux. Events received while waiting on one subscription are
-  routed into the matching queue via the NIP-01 subscription_id on
-  EVENT. `subscribe` still drains until EOSE for its own `sub_id`,
-  enqueueing any interleaved EVENTs for other active subscriptions.
-  Re-subscribing the same `sub_id` replaces its queue (mirrors REQ
-  replace on the relay).
+  natural demux. Re-subscribing the same `sub_id` replaces its queue
+  (mirrors REQ replace on the relay).
+
+- **Single background `_read_loop` owns `ws.recv()`.** Concurrent
+  `subscribe()` / `next_event()` must not each call `recv()`: websockets
+  raises `ConcurrencyError` if two recv coroutines overlap, and a
+  drain loop that only keeps matching EOSE silently drops another
+  subscription's EOSE (relays need not resend it). The reader demuxes
+  EVENT → per-sub queue, EOSE → per-sub `asyncio.Event`, OK →
+  `_ok_queue` for `publish`. Started in `__aenter__`, cancelled in
+  `__aexit__`.
 
 - **`next_event` requires `sub_id`.** Returning a bare event is enough
   once the caller names the subscription; a `(sub_id, event)` return
