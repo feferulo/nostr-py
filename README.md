@@ -107,7 +107,7 @@ async def main():
         print(ok)  # ["OK", "<event_id>", true, ""]
 
         await client.subscribe("my-sub", {"kinds": [1]})
-        event = await client.next_event()
+        event = await client.next_event("my-sub")
         print(event["content"])
 
         await client.close("my-sub")
