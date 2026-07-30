@@ -35,6 +35,38 @@ class _DelayedReqTransport:
         await self._ws.close()
 
 
+class _DelayedPublishTransport:
+    """Test-only transport wrapper: records the event id assigned to
+    each published content string (by inspecting the outgoing EVENT
+    frame) and delays resumption of the coroutine that sent
+    <delayed_content> after its write reaches the wire.
+
+    Same jitter-modeling technique as _DelayedReqTransport: the delayed
+    call's event still reaches the relay first (so its OK is generated
+    first), but the *other* call's coroutine resumes and asks for an
+    OK before the delayed one does."""
+
+    def __init__(self, ws, delayed_content, delay):
+        self._ws = ws
+        self._delayed_content = delayed_content
+        self._delay = delay
+        self.sent_ids = {}
+
+    async def send(self, raw):
+        message = json.loads(raw)
+        if message[0] == "EVENT":
+            self.sent_ids[message[1]["content"]] = message[1]["id"]
+        await self._ws.send(raw)
+        if message[0] == "EVENT" and message[1]["content"] == self._delayed_content:
+            await asyncio.sleep(self._delay)
+
+    async def recv(self):
+        return await self._ws.recv()
+
+    async def close(self):
+        await self._ws.close()
+
+
 @pytest.mark.asyncio
 async def test_client_connects_to_relay():
     """
@@ -180,6 +212,41 @@ async def test_concurrent_subscribe_does_not_lose_the_other_ones_eose():
                 timeout=1.5,
             )
             assert results == [None, None], results
+
+
+@pytest.mark.asyncio
+async def test_concurrent_publish_returns_the_callers_own_ok():
+    """
+    NIP-01: a relay's OK response echoes the id of the event it is
+    confirming. Two concurrent publish() calls on one connection must
+    each get back the OK for their own event, not each other's.
+
+    publish() waits on a single shared _ok_queue with no correlation
+    to event id -- whichever call registers as a getter first receives
+    whatever OK arrives first, regardless of whose event produced it.
+    _DelayedPublishTransport delays the "content-A" call's resumption
+    after its write reaches the wire: A's event still reaches the
+    relay first (so relay generates OK-A first), but B's coroutine,
+    not delayed, calls _ok_queue.get() first and receives OK-A instead
+    of OK-B.
+    """
+    server = RelayServer(host="localhost", port=0)
+    async with server.run():
+        async with NostrClient(server.uri) as client:
+            transport = _DelayedPublishTransport(client._ws, "content-A", 0.2)
+            client._ws = transport
+
+            ok_a, ok_b = await asyncio.gather(
+                client.publish("content-A"),
+                client.publish("content-B"),
+            )
+
+            assert ok_a[1] == transport.sent_ids["content-A"], (
+                "publish('content-A') returned the OK for a different event"
+            )
+            assert ok_b[1] == transport.sent_ids["content-B"], (
+                "publish('content-B') returned the OK for a different event"
+            )
 
 
 @pytest.mark.asyncio

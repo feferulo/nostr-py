@@ -500,8 +500,13 @@ change. For the full history, see the individual iteration docs in `iterations/`
   drain loop that only keeps matching EOSE silently drops another
   subscription's EOSE (relays need not resend it). The reader demuxes
   EVENT → per-sub queue, EOSE → per-sub `asyncio.Event`, OK →
-  `_ok_queue` for `publish`. Started in `__aenter__`, cancelled in
-  `__aexit__`.
+  per-event-id Future for `publish`. Started in `__aenter__`, cancelled
+  in `__aexit__`.
+
+- **OK waiters keyed by event id, not a shared queue.** NIP-01 OK
+  echoes the event id. A single `_ok_queue` lets concurrent `publish()`
+  calls steal each other's OK. Register a Future before `send(EVENT)`,
+  resolve it from the reader by `message[1]`.
 
 - **`next_event` requires `sub_id`.** Returning a bare event is enough
   once the caller names the subscription; a `(sub_id, event)` return

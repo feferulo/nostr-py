@@ -20,7 +20,7 @@ class NostrClient:
         # concurrent REQs on one connection don't share a single stream.
         self._event_queues: dict[str, asyncio.Queue[dict]] = {}
         self._eose_waiters: dict[str, asyncio.Event] = {}
-        self._ok_queue: asyncio.Queue[list] = asyncio.Queue()
+        self._ok_waiters: dict[str, asyncio.Future[list]] = {}
         self._reader_task: asyncio.Task | None = None
 
     @property
@@ -30,8 +30,13 @@ class NostrClient:
     async def publish(self, content: str, kind: int = 1) -> list:
         """Build, sign, and send an event. Returns the relay's OK response."""
         event = make_event(self._private_key, content=content, kind=kind)
+        fut: asyncio.Future[list] = asyncio.get_running_loop().create_future()
+        self._ok_waiters[event["id"]] = fut
         await self._ws.send(json.dumps(["EVENT", event]))
-        return await self._ok_queue.get()
+        try:
+            return await fut
+        finally:
+            self._ok_waiters.pop(event["id"], None)
 
     async def subscribe(self, sub_id: str, *filters: dict) -> None:
         """Send a REQ and wait until EOSE for that sub_id."""
@@ -69,7 +74,9 @@ class NostrClient:
                     if waiter is not None:
                         waiter.set()
                 elif typ == "OK":
-                    self._ok_queue.put_nowait(message)
+                    fut = self._ok_waiters.get(message[1])
+                    if fut is not None and not fut.done():
+                        fut.set_result(message)
         except (asyncio.CancelledError, websockets.exceptions.ConnectionClosed):
             return
 
